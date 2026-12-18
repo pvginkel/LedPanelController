@@ -81,12 +81,12 @@ TEST(RendererTest, ABlankFrameDrawsTheIdleCurrent) {
     std::vector<uint8_t> leds;
     const auto stats = render(Screen::blank(8, 8).pixels, 1, 600, identity(64), leds);
 
-    EXPECT_DOUBLE_EQ(stats.estimated_ma, 64);
+    EXPECT_NEAR(stats.estimated_ma, 70.4, 1e-9);
     EXPECT_FALSE(stats.is_capped());
 }
 
 TEST(RendererTest, AFewLitPixelsKeepTheirFullBrightness) {
-    // Four pixels at full white, at full factor: 4 × 60 mA and 64 mA idle, 304 mA of the 600.
+    // Four pixels at full white, at full factor: 4 × 24 mA and 70.4 mA idle, 166.4 mA of the 600.
     auto screen = Screen::blank(8, 8);
     for (int i = 0; i < 4; i++) {
         screen.pixels[i * 9] = {255, 255, 255, 255};
@@ -95,41 +95,41 @@ TEST(RendererTest, AFewLitPixelsKeepTheirFullBrightness) {
     std::vector<uint8_t> leds;
     const auto stats = render(screen.pixels, 1, 600, identity(64), leds);
 
-    EXPECT_DOUBLE_EQ(stats.estimated_ma, 304);
+    EXPECT_NEAR(stats.estimated_ma, 166.4, 1e-9);
     EXPECT_FALSE(stats.is_capped());
     EXPECT_DOUBLE_EQ(stats.cap_scale, 1);
-    EXPECT_DOUBLE_EQ(stats.capped_ma, 304);
+    EXPECT_NEAR(stats.capped_ma, 166.4, 1e-9);
     EXPECT_EQ(leds[0], 255);
     EXPECT_EQ(leds[9 * 3 + 1], 255);
 }
 
 TEST(RendererTest, AFullWhiteFrameIsCappedWithinTheBudget) {
-    // 64 LEDs at full white: 3840 mA of channels and 64 mA idle.
+    // 64 LEDs at full white: 1536 mA of channels and 70.4 mA idle.
     const auto screen = white_pattern(8, 8);
 
     std::vector<uint8_t> leds;
     const auto stats = render(screen.pixels, 1, 600, identity(64), leds);
 
-    EXPECT_DOUBLE_EQ(stats.estimated_ma, 3904);
+    EXPECT_NEAR(stats.estimated_ma, 1606.4, 1e-9);
     EXPECT_TRUE(stats.is_capped());
-    EXPECT_NEAR(stats.cap_scale, (600.0 - 64) / 3840, 1e-12);
+    EXPECT_NEAR(stats.cap_scale, (600.0 - 70.4) / 1536, 1e-12);
     EXPECT_LE(stats.capped_ma, 600);
-    // 255 × 0.1396 = 35.6, rounded down.
+    // 255 × 0.3448 = 87.9, rounded down.
     for (const auto channel : leds) {
-        EXPECT_EQ(channel, 35);
+        EXPECT_EQ(channel, 87);
     }
 }
 
 TEST(RendererTest, TheCapActsAfterTheBrightness) {
-    // At a factor of 0.4, full white is 255 × 0.133 = 34 a channel: 64 × 3 × 34 / 255 × 20 mA is
-    // 512 mA, and 576 mA with the idle, within 600.
+    // At a factor of 0.4, full white is 255 × 0.133 = 34 a channel: 64 × 3 × 34 / 255 × 8 mA is
+    // 204.8 mA, and 275.2 mA with the idle, within 600.
     const auto screen = white_pattern(8, 8);
 
     std::vector<uint8_t> leds;
     const auto stats = render(screen.pixels, 0.4, 600, identity(64), leds);
 
     EXPECT_EQ(leds[0], 34);
-    EXPECT_NEAR(stats.estimated_ma, 64 + 64 * 3 * 34 / 255.0 * 20, 1e-9);
+    EXPECT_NEAR(stats.estimated_ma, 70.4 + 64 * 3 * 34 / 255.0 * 8, 1e-9);
     EXPECT_FALSE(stats.is_capped());
 }
 
@@ -151,14 +151,14 @@ TEST(RendererTest, TheCapScalesEveryChannelAlike) {
 }
 
 TEST(RendererTest, AChainWhoseIdleDrawPassesTheBudgetShowsNothing) {
-    // 480 LEDs idle draw 480 mA, over a budget of 400.
+    // 480 LEDs idle draw 528 mA, over a budget of 400.
     const auto screen = white_pattern(60, 8);
 
     std::vector<uint8_t> leds;
     const auto stats = render(screen.pixels, 1, 400, identity(480), leds);
 
     EXPECT_DOUBLE_EQ(stats.cap_scale, 0);
-    EXPECT_DOUBLE_EQ(stats.capped_ma, 480);
+    EXPECT_NEAR(stats.capped_ma, 528, 1e-9);
     EXPECT_EQ(std::accumulate(leds.begin(), leds.end(), 0), 0);
 }
 

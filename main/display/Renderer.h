@@ -10,11 +10,12 @@
 // channels themselves pass as published.
 constexpr double GAMMA = 2.2;
 
-// The current a frame draws, estimated for the cap. A WS2812B draws about 1 mA with its LEDs off,
-// and about 20 mA for each channel at full: 64 LEDs at full white take 64 × 3 × 20 mA = 3.84 A, and
-// 64 mA idle.
-constexpr double IDLE_MA_PER_LED = 1.0;
-constexpr double FULL_CHANNEL_MA = 20.0;
+// The current a frame draws, estimated for the cap. Measured on the bench's 8x8 panel: 70 mA dark,
+// and 230 mA in full white with every channel at 28, so 1.1 mA a LED off and 7.6 mA a channel at
+// full, here 8, so that the estimate errs high. 64 LEDs at full white take 64 × 3 × 8 mA = 1.54 A,
+// and 70 mA idle.
+constexpr double IDLE_MA_PER_LED = 1.1;
+constexpr double FULL_CHANNEL_MA = 8.0;
 
 // What the renderer made of a frame.
 struct FrameStats {

@@ -147,16 +147,17 @@ What is published means the same whatever the room; only the device's log shows 
 
 ### The current cap
 
-The frame's current is estimated as 1 mA idle for every LED of the chain, plus 20 mA for each
-channel at full, pro rata: 64 LEDs at full white are 3.84 A and 64 mA idle. When the estimate passes
-`currentBudgetMa`, every channel is scaled alike, and rounded down, so that the channels' part fits
-the budget less the idle part. It guards the supply, not the look: a frame with a few lit pixels
-stays within the budget and keeps their full brightness. A chain whose idle draw alone passes the
-budget shows nothing.
+The frame's current is estimated as 1.1 mA idle for every LED of the chain, plus 8 mA for each
+channel at full, pro rata: 64 LEDs at full white are 1.54 A and 70 mA idle. Both are measured on the
+bench's 8x8 panel, the channel's 7.6 mA rounded up so that the estimate errs high. When the estimate
+passes `currentBudgetMa`, every channel is scaled alike, and rounded down, so that the channels'
+part fits the budget less the idle part. It guards the supply, not the look: a frame with a few lit
+pixels stays within the budget and keeps their full brightness. A chain whose idle draw alone passes
+the budget shows nothing.
 
 The cap logs when it starts to act and once a minute while it keeps acting, no sooner than 5 s
-apart: `Application: Current cap: the frame's 3904 mA pass the 600 mA budget, so its channels are
-scaled by 0.140, to 591 mA`.
+apart: `Application: Current cap: the frame's 1606 mA pass the 600 mA budget, so its channels are
+scaled by 0.345, to 594 mA`.
 
 ## The calibration log line
 

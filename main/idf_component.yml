@@ -1,0 +1,14 @@
+dependencies:
+  idf: ">=5.5"
+  # The panels' WS2812B chain over RMT, the version esp-status-led-support takes.
+  espressif/led_strip: "3.0.3"
+  esp-network-support:
+    path: ../../esp-libs/esp-network-support
+  esp-mqtt-support:
+    path: ../../esp-libs/esp-mqtt-support
+  esp-support:
+    path: ../../esp-libs/esp-support
+  esp-mdm:
+    path: ../../esp-libs/esp-mdm
+  esp-sensor-support:
+    path: ../../esp-libs/esp-sensor-support

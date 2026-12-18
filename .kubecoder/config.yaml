@@ -1,0 +1,45 @@
+# The KubeCoder environment for LedPanelController: the ESP32-S3 firmware for chained WS2812B
+# panels that show a screen published over MQTT (docs/status-matrix_2026-12-13.md, "The display").
+
+repos:
+  # The ESP-IDF component library. main/idf_component.yml declares ../../esp-libs/<component>
+  # path dependencies and the top-level CMakeLists.txt reads their sdkconfig.defaults, so the
+  # checkout has to sit beside this repo, the layout the Jenkinsfile arranges too.
+  - url: https://github.com/pvginkel/esp-libs
+
+services:
+  # The bench: flashes the board on the operator's desk and logs its serial port.
+  - bench
+
+capabilities:
+  github: rw
+  fleetAdmin: false
+  capacityExempt: false
+
+secrets:
+  # IoT Support's admin API, through the Keycloak client iotsupport-agent (/kubecoder:iotsupport):
+  # the device model, the devices' configurations, their coredumps and the calibration loop.
+  IOTSUPPORT_CLIENT_ID: iotsupport-agent-client-id
+  IOTSUPPORT_CLIENT_SECRET: iotsupport-agent-client-secret
+
+tools:
+  # ESP-IDF 5.5.3: `cexec esp-idf idf.py build`.
+  - use: esp-idf
+  # Native C/C++: the host tests in test/ and clang-format for the lint gate.
+  - use: native
+
+ports:
+  # The bench's page, which the operator's Chrome opens to hold the board's USB port.
+  - name: bench
+    port: 3520
+    type: http
+    sslOffload: true
+
+imageBuilder: false
+env: []
+secretFiles: []
+packages: []
+setup: []
+preamble:
+  instructions: ''
+homeOverlays: []

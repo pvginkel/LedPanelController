@@ -22,6 +22,8 @@ panels. Its shape follows ToiletAutomation's.
   pin to ground, a capacitor on the pin. Converted with the GestureDevice's constants: 25 kΩ at
   10 lux, γ 0.75. It reports the mean of a second's samples. It should see the room, not the
   panels.
+- **The panels**: 8x8 WS2812B. The bench panel's pitch, measured from one LED's centre to the
+  next: 8.03 mm across, 8.5 mm down.
 - **Power**: 5 V 1 A into the panels' supply and the board's 5 V pin, about 1000 µF across the
   panels' supply.
 

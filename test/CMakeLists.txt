@@ -18,10 +18,11 @@ endif()
 get_filename_component(MAIN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../main ABSOLUTE)
 
 # The pure logic (docs/design.md, "Pure logic"): main/config/, the device configuration;
-# main/display/, the layout, the screen payload, the renderer and the console's patterns; and
-# main/brightness/, the curve, the smoothing and the gates on the log and Home Assistant. The ESP
-# half, the strip and the LDR's wiring, is main/board/ and the Application.
-set(PURE_DIRS ${MAIN_DIR}/config ${MAIN_DIR}/display ${MAIN_DIR}/brightness)
+# main/display/, the layout, the screen payload, the renderer and the console's patterns;
+# main/brightness/, the curve, the smoothing and the gates on the log and Home Assistant; and
+# main/eggs/, the easter eggs' art, its place on the screen and their schedule. The ESP half, the
+# strip and the LDR's wiring, is main/board/ and the Application.
+set(PURE_DIRS ${MAIN_DIR}/config ${MAIN_DIR}/display ${MAIN_DIR}/brightness ${MAIN_DIR}/eggs)
 
 set(PURE_FILES "")
 foreach(dir ${PURE_DIRS})
@@ -81,6 +82,9 @@ add_executable(led_panel_controller_tests ${TEST_SOURCES} ${PURE_SOURCES})
 target_include_directories(led_panel_controller_tests PRIVATE ${MAIN_DIR})
 target_link_libraries(led_panel_controller_tests PRIVATE GTest::gtest_main)
 target_compile_options(led_panel_controller_tests PRIVATE -Wall -Wextra -Werror)
+# The easter eggs' art as it was approved, which their test holds the firmware's frames to.
+target_compile_definitions(led_panel_controller_tests PRIVATE
+    EASTER_EGGS_DOC="${CMAKE_CURRENT_SOURCE_DIR}/../docs/easter-eggs.md")
 
 enable_testing()
 

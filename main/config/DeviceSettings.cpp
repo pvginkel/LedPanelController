@@ -6,6 +6,8 @@
 #include <optional>
 #include <sstream>
 
+#include "eggs/Animations.h"
+
 namespace {
 
 // A number field's range, and whether it takes a whole number only.
@@ -32,6 +34,9 @@ constexpr Rule FACTOR_RULE = {0, 1, false};
 constexpr Rule SMOOTHING_RULE = {0, 300, false};
 constexpr Rule FIXED_BRIGHTNESS_RULE = {0, 1, false};
 constexpr Rule CURRENT_BUDGET_RULE = {100, 10000, true};
+
+constexpr Rule EGG_DURATION_RULE = {1, 3600, false};
+constexpr Rule EGG_INTERVAL_RULE = {1, 1440, false};
 
 // Why the value is refused, as the rest of a sentence that starts with the field's name, or none
 // when it is taken. A missing value is neither: its caller sees to that.
@@ -215,12 +220,13 @@ std::optional<std::string> read_curve(const ConfigValue& value, std::vector<Curv
     return std::nullopt;
 }
 
-// Reads a top-level number field into the field, when the configuration has a valid one, after
-// reporting why it is refused when it has one that is not.
+// Reads a number field of an object into the field, when the object has a valid one, after
+// reporting why it is refused when it has one that is not. The path is the object's, "" at the
+// top level.
 template <typename T>
-void read_field(const ConfigValue& configuration, const DeviceSettings::Rejected& rejected, const char* name,
-                const Rule& rule, T& field) {
-    const auto& value = configuration.get(name);
+void read_field(const ConfigValue& object, const DeviceSettings::Rejected& rejected, const std::string& path,
+                const char* name, const Rule& rule, T& field) {
+    const auto& value = object.get(name);
     if (value.is_missing()) {
         return;
     }
@@ -228,7 +234,7 @@ void read_field(const ConfigValue& configuration, const DeviceSettings::Rejected
     if (const auto why = check_number(value, rule)) {
         if (rejected) {
             std::ostringstream message;
-            message << name << " " << *why << "; taking the default " << field;
+            message << path << name << " " << *why << "; taking the default " << field;
             rejected(message.str());
         }
         return;
@@ -237,7 +243,97 @@ void read_field(const ConfigValue& configuration, const DeviceSettings::Rejected
     field = (T)value.as_number();
 }
 
+// The configuration's easterEggs into the settings, field by field.
+void read_eggs(const ConfigValue& value, const DeviceSettings::Rejected& rejected, EggSettings& eggs) {
+    const auto reject = [&rejected](const std::string& message) {
+        if (rejected) {
+            rejected(message);
+        }
+    };
+
+    if (value.kind() != ConfigValue::Kind::OBJECT) {
+        reject("easterEggs is not an object; taking the defaults, which leave the eggs off");
+        return;
+    }
+
+    const auto& enabled = value.get("enabled");
+    if (!enabled.is_missing()) {
+        if (const auto why = check_bool(enabled)) {
+            reject("easterEggs.enabled " + *why + "; taking the default false");
+        } else {
+            eggs.enabled = enabled.as_bool();
+        }
+    }
+
+    read_field(value, rejected, "easterEggs.", "durationSeconds", EGG_DURATION_RULE, eggs.duration_seconds);
+
+    // The two ends, each its own default when it is missing or refused, and then the pair: an end
+    // below the start makes no interval, and which of the two is wrong is the operator's to say.
+    auto start = eggs.interval_start_minutes;
+    auto end = eggs.interval_end_minutes;
+    read_field(value, rejected, "easterEggs.", "intervalStartMinutes", EGG_INTERVAL_RULE, start);
+    read_field(value, rejected, "easterEggs.", "intervalEndMinutes", EGG_INTERVAL_RULE, end);
+
+    if (end < start) {
+        std::ostringstream message;
+        message << "easterEggs.intervalEndMinutes is " << end << ", below intervalStartMinutes " << start
+                << "; taking the defaults " << eggs.interval_start_minutes << " and " << eggs.interval_end_minutes;
+        reject(message.str());
+    } else {
+        eggs.interval_start_minutes = start;
+        eggs.interval_end_minutes = end;
+    }
+
+    const auto& sets = value.get("sets");
+    if (sets.is_missing()) {
+        return;
+    }
+    if (sets.kind() != ConfigValue::Kind::ARRAY) {
+        reject("easterEggs.sets is not an array; taking the default, no sets");
+        return;
+    }
+
+    for (size_t i = 0; i < sets.items().size(); i++) {
+        const auto& item = sets.items()[i];
+        const auto path = "easterEggs.sets[" + std::to_string(i) + "]";
+
+        if (item.kind() != ConfigValue::Kind::STRING) {
+            reject(path + " is not a string; skipping it");
+            continue;
+        }
+
+        const auto& name = item.as_string();
+
+        if (!find_egg_set(name)) {
+            reject(path + " is \"" + name + "\", not a known set; skipping it");
+            continue;
+        }
+        if (std::find(eggs.sets.begin(), eggs.sets.end(), name) != eggs.sets.end()) {
+            reject(path + " is \"" + name + "\" again; skipping it");
+            continue;
+        }
+
+        eggs.sets.push_back(name);
+    }
+}
+
 }  // namespace
+
+std::string describe_eggs(const EggSettings& eggs) {
+    std::ostringstream description;
+    description << "enabled " << (eggs.enabled ? "true" : "false") << ", durationSeconds " << eggs.duration_seconds
+                << ", intervalStartMinutes " << eggs.interval_start_minutes << ", intervalEndMinutes "
+                << eggs.interval_end_minutes << ", sets ";
+
+    if (eggs.sets.empty()) {
+        description << "none";
+    }
+    for (size_t i = 0; i < eggs.sets.size(); i++) {
+        description << (i ? ", " : "") << eggs.sets[i];
+    }
+
+    return description.str();
+}
 
 DeviceSettings DeviceSettings::parse(const ConfigValue& configuration, const Rejected& rejected) {
     DeviceSettings settings;
@@ -277,10 +373,15 @@ DeviceSettings DeviceSettings::parse(const ConfigValue& configuration, const Rej
         }
     }
 
-    read_field(configuration, rejected, "brightnessSmoothingSeconds", SMOOTHING_RULE,
+    read_field(configuration, rejected, "", "brightnessSmoothingSeconds", SMOOTHING_RULE,
                settings.brightness_smoothing_seconds);
-    read_field(configuration, rejected, "fixedBrightness", FIXED_BRIGHTNESS_RULE, settings.fixed_brightness);
-    read_field(configuration, rejected, "currentBudgetMa", CURRENT_BUDGET_RULE, settings.current_budget_ma);
+    read_field(configuration, rejected, "", "fixedBrightness", FIXED_BRIGHTNESS_RULE, settings.fixed_brightness);
+    read_field(configuration, rejected, "", "currentBudgetMa", CURRENT_BUDGET_RULE, settings.current_budget_ma);
+
+    const auto& eggs = configuration.get("easterEggs");
+    if (!eggs.is_missing()) {
+        read_eggs(eggs, rejected, settings.easter_eggs);
+    }
 
     return settings;
 }

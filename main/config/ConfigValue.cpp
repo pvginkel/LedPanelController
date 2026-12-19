@@ -21,6 +21,13 @@ ConfigValue ConfigValue::boolean(bool boolean) {
     return value;
 }
 
+ConfigValue ConfigValue::string(std::string string) {
+    ConfigValue value;
+    value._kind = Kind::STRING;
+    value._string = std::move(string);
+    return value;
+}
+
 ConfigValue ConfigValue::object(const std::vector<Member>& members) {
     ConfigValue value;
     value._kind = Kind::OBJECT;

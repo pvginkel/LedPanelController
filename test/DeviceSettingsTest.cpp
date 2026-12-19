@@ -55,6 +55,7 @@ void expect_defaults(const DeviceSettings& settings) {
     EXPECT_DOUBLE_EQ(settings.brightness_smoothing_seconds, 10);
     EXPECT_DOUBLE_EQ(settings.fixed_brightness, 0.4);
     EXPECT_EQ(settings.current_budget_ma, 600);
+    EXPECT_EQ(settings.easter_eggs, EggSettings{});
 }
 
 // The 2x2 layout of LayoutTest's A2x2ChainThatComesBack, as the configuration has it.
@@ -71,6 +72,17 @@ ConfigValue two_by_two() {
 // The rejection of a layout, which always ends the same.
 std::string layout_refused(const std::string& why) { return why + "; taking the default layout, one 8x8 panel"; }
 
+// A configuration with the easter eggs given, the rest absent.
+ConfigValue with_eggs(const ConfigValue& eggs) { return V::object({{"easterEggs", eggs}}); }
+
+ConfigValue strings(const std::vector<std::string>& values) {
+    std::vector<ConfigValue> items;
+    for (const auto& value : values) {
+        items.push_back(V::string(value));
+    }
+    return V::array(items);
+}
+
 std::string curve_refused(const std::string& why) {
     return why + "; taking the default curve, 1 lx 0.15, 100 lx 0.35, 1000 lx 0.6";
 }
@@ -84,8 +96,8 @@ TEST(DeviceSettingsTest, MissingFieldsTakeTheirDefaults) {
 
 TEST(DeviceSettingsTest, TheBaseClassesFieldsAreNoneOfItsBusiness) {
     const auto parsed = parse(V::object({
-        {"deviceName", V::other()},
-        {"deviceEntityId", V::other()},
+        {"deviceName", V::string("Bench panel")},
+        {"deviceEntityId", V::string("bench_panel")},
         {"enableOTA", V::boolean(true)},
     }));
 
@@ -352,6 +364,220 @@ TEST(DeviceSettingsTest, AnInvalidCurveFallsBackWhole) {
         EXPECT_EQ(parsed.settings.brightness_curve, DEFAULT_CURVE) << c.why;
         EXPECT_EQ(parsed.rejected, (std::vector<std::string>{curve_refused(c.why)}));
     }
+}
+
+TEST(DeviceSettingsTest, TheEasterEggsAreOffByDefault) {
+    const auto& eggs = parse(V::object({})).settings.easter_eggs;
+
+    EXPECT_FALSE(eggs.enabled);
+    EXPECT_DOUBLE_EQ(eggs.duration_seconds, 30);
+    EXPECT_DOUBLE_EQ(eggs.interval_start_minutes, 20);
+    EXPECT_DOUBLE_EQ(eggs.interval_end_minutes, 30);
+    EXPECT_TRUE(eggs.sets.empty());
+}
+
+TEST(DeviceSettingsTest, ValidEasterEggsAreTaken) {
+    const auto parsed = parse(with_eggs(V::object({
+        {"enabled", V::boolean(true)},
+        {"durationSeconds", V::number(12.5)},
+        {"intervalStartMinutes", V::number(1.5)},
+        {"intervalEndMinutes", V::number(2.25)},
+        {"sets", strings({"christmas"})},
+    })));
+
+    const auto& eggs = parsed.settings.easter_eggs;
+
+    EXPECT_TRUE(eggs.enabled);
+    EXPECT_DOUBLE_EQ(eggs.duration_seconds, 12.5);
+    EXPECT_DOUBLE_EQ(eggs.interval_start_minutes, 1.5);
+    EXPECT_DOUBLE_EQ(eggs.interval_end_minutes, 2.25);
+    EXPECT_EQ(eggs.sets, (std::vector<std::string>{"christmas"}));
+    EXPECT_TRUE(parsed.rejected.empty());
+}
+
+TEST(DeviceSettingsTest, AnEmptyEasterEggsTakesTheDefaults) {
+    const auto parsed = parse(with_eggs(V::object({})));
+
+    EXPECT_EQ(parsed.settings.easter_eggs, EggSettings{});
+    EXPECT_TRUE(parsed.rejected.empty());
+}
+
+TEST(DeviceSettingsTest, TheEndsOfTheEasterEggsRangesAreTaken) {
+    auto parsed = parse(with_eggs(V::object({
+        {"durationSeconds", V::number(1)},
+        {"intervalStartMinutes", V::number(1)},
+        {"intervalEndMinutes", V::number(1)},
+    })));
+
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.duration_seconds, 1);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_start_minutes, 1);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_end_minutes, 1);
+    EXPECT_TRUE(parsed.rejected.empty());
+
+    parsed = parse(with_eggs(V::object({
+        {"durationSeconds", V::number(3600)},
+        {"intervalStartMinutes", V::number(1440)},
+        {"intervalEndMinutes", V::number(1440)},
+    })));
+
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.duration_seconds, 3600);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_start_minutes, 1440);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_end_minutes, 1440);
+    EXPECT_TRUE(parsed.rejected.empty());
+}
+
+TEST(DeviceSettingsTest, EasterEggsThatIsNotAnObjectTakesTheDefaults) {
+    const auto parsed = parse(with_eggs(V::array({V::boolean(true)})));
+
+    EXPECT_EQ(parsed.settings.easter_eggs, EggSettings{});
+    EXPECT_EQ(parsed.rejected,
+              (std::vector<std::string>{"easterEggs is not an object; taking the defaults, which leave the eggs off"}));
+}
+
+TEST(DeviceSettingsTest, EasterEggsFieldsOfTheWrongTypeTakeTheirDefaults) {
+    const auto parsed = parse(with_eggs(V::object({
+        {"enabled", V::string("true")},
+        {"durationSeconds", V::string("30")},
+        {"intervalStartMinutes", V::boolean(true)},
+        {"intervalEndMinutes", V::other()},
+        {"sets", V::string("christmas")},
+    })));
+
+    EXPECT_EQ(parsed.settings.easter_eggs, EggSettings{});
+    EXPECT_EQ(parsed.rejected, (std::vector<std::string>{
+                                   "easterEggs.enabled is not true or false; taking the default false",
+                                   "easterEggs.durationSeconds is not a number; taking the default 30",
+                                   "easterEggs.intervalStartMinutes is not a number; taking the default 20",
+                                   "easterEggs.intervalEndMinutes is not a number; taking the default 30",
+                                   "easterEggs.sets is not an array; taking the default, no sets",
+                               }));
+}
+
+TEST(DeviceSettingsTest, EasterEggsFieldsOutOfTheirRangeTakeTheirDefaults) {
+    struct Case {
+        const char* name;
+        double value;
+        const char* why;
+    };
+
+    const Case cases[] = {
+        {"durationSeconds", 0.5,
+         "easterEggs.durationSeconds is 0.5, out of its range 1 to 3600; taking the default 30"},
+        {"durationSeconds", 3601,
+         "easterEggs.durationSeconds is 3601, out of its range 1 to 3600; taking the default 30"},
+        {"intervalStartMinutes", 0,
+         "easterEggs.intervalStartMinutes is 0, out of its range 1 to 1440; taking the default 20"},
+        {"intervalEndMinutes", 1441,
+         "easterEggs.intervalEndMinutes is 1441, out of its range 1 to 1440; taking the default 30"},
+    };
+
+    for (const auto& c : cases) {
+        // Enabled, which stays, as a refused field leaves the others alone.
+        const auto parsed = parse(with_eggs(V::object({{"enabled", V::boolean(true)}, {c.name, V::number(c.value)}})));
+
+        EXPECT_TRUE(parsed.settings.easter_eggs.enabled) << c.why;
+        EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.duration_seconds, 30) << c.why;
+        EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_start_minutes, 20) << c.why;
+        EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_end_minutes, 30) << c.why;
+        EXPECT_EQ(parsed.rejected, (std::vector<std::string>{c.why}));
+    }
+}
+
+TEST(DeviceSettingsTest, AnIntervalThatEndsBeforeItStartsTakesBothDefaults) {
+    const auto parsed = parse(with_eggs(V::object({
+        {"durationSeconds", V::number(10)},
+        {"intervalStartMinutes", V::number(15)},
+        {"intervalEndMinutes", V::number(10)},
+    })));
+
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.duration_seconds, 10);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_start_minutes, 20);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_end_minutes, 30);
+    EXPECT_EQ(parsed.rejected,
+              (std::vector<std::string>{"easterEggs.intervalEndMinutes is 10, below intervalStartMinutes 15; taking "
+                                        "the defaults 20 and 30"}));
+}
+
+TEST(DeviceSettingsTest, AnIntervalThatStartsWhereItEndsIsTaken) {
+    const auto parsed = parse(with_eggs(V::object({
+        {"intervalStartMinutes", V::number(45.5)},
+        {"intervalEndMinutes", V::number(45.5)},
+    })));
+
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_start_minutes, 45.5);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_end_minutes, 45.5);
+    EXPECT_TRUE(parsed.rejected.empty());
+}
+
+TEST(DeviceSettingsTest, TheIntervalsEndsArePairedWithTheOthersDefault) {
+    // A start alone, past the default end: the pair is refused.
+    auto parsed = parse(with_eggs(V::object({{"intervalStartMinutes", V::number(40)}})));
+
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_start_minutes, 20);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_end_minutes, 30);
+    EXPECT_EQ(parsed.rejected,
+              (std::vector<std::string>{"easterEggs.intervalEndMinutes is 30, below intervalStartMinutes 40; taking "
+                                        "the defaults 20 and 30"}));
+
+    // An end alone, after the default start: taken.
+    parsed = parse(with_eggs(V::object({{"intervalEndMinutes", V::number(60)}})));
+
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_start_minutes, 20);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_end_minutes, 60);
+    EXPECT_TRUE(parsed.rejected.empty());
+
+    // A refused end takes its default, which is then below the start.
+    parsed = parse(with_eggs(V::object({
+        {"intervalStartMinutes", V::number(40)},
+        {"intervalEndMinutes", V::number(2000)},
+    })));
+
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_start_minutes, 20);
+    EXPECT_DOUBLE_EQ(parsed.settings.easter_eggs.interval_end_minutes, 30);
+    EXPECT_EQ(parsed.rejected,
+              (std::vector<std::string>{
+                  "easterEggs.intervalEndMinutes is 2000, out of its range 1 to 1440; taking the default 30",
+                  "easterEggs.intervalEndMinutes is 30, below intervalStartMinutes 40; taking the defaults 20 and 30",
+              }));
+}
+
+TEST(DeviceSettingsTest, ASetThatIsNotAStringOrNotKnownIsSkipped) {
+    const auto parsed = parse(with_eggs(V::object({
+        {"enabled", V::boolean(true)},
+        {"sets",
+         V::array({V::string("easter"), V::number(1), V::string("christmas"), V::missing(), V::string("Christmas")})},
+    })));
+
+    EXPECT_TRUE(parsed.settings.easter_eggs.enabled);
+    EXPECT_EQ(parsed.settings.easter_eggs.sets, (std::vector<std::string>{"christmas"}));
+    EXPECT_EQ(parsed.rejected, (std::vector<std::string>{
+                                   "easterEggs.sets[0] is \"easter\", not a known set; skipping it",
+                                   "easterEggs.sets[1] is not a string; skipping it",
+                                   "easterEggs.sets[3] is not a string; skipping it",
+                                   "easterEggs.sets[4] is \"Christmas\", not a known set; skipping it",
+                               }));
+}
+
+TEST(DeviceSettingsTest, ASetNamedTwiceIsTakenOnce) {
+    const auto parsed = parse(with_eggs(V::object({{"sets", strings({"christmas", "christmas"})}})));
+
+    EXPECT_EQ(parsed.settings.easter_eggs.sets, (std::vector<std::string>{"christmas"}));
+    EXPECT_EQ(parsed.rejected, (std::vector<std::string>{"easterEggs.sets[1] is \"christmas\" again; skipping it"}));
+}
+
+TEST(DeviceSettingsTest, EmptySetsAreTaken) {
+    const auto parsed = parse(with_eggs(V::object({{"enabled", V::boolean(true)}, {"sets", V::array({})}})));
+
+    EXPECT_TRUE(parsed.settings.easter_eggs.enabled);
+    EXPECT_TRUE(parsed.settings.easter_eggs.sets.empty());
+    EXPECT_TRUE(parsed.rejected.empty());
+}
+
+TEST(DeviceSettingsTest, TheEasterEggsDescribeThemselvesWithTheConfigurationsNames) {
+    EXPECT_EQ(describe_eggs(EggSettings{}),
+              "enabled false, durationSeconds 30, intervalStartMinutes 20, intervalEndMinutes 30, sets none");
+    EXPECT_EQ(describe_eggs(EggSettings{true, 12.5, 1.5, 2, {"christmas"}}),
+              "enabled true, durationSeconds 12.5, intervalStartMinutes 1.5, intervalEndMinutes 2, sets christmas");
 }
 
 }  // namespace

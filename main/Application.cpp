@@ -7,7 +7,10 @@
 #include "board/BoardConfig.h"
 #include "brightness/BrightnessCurve.h"
 #include "display/Patterns.h"
+#include "eggs/EggScreen.h"
 #include "esp_app_desc.h"
+#include "esp_random.h"
+#include "strformat.h"
 #include "support.h"
 
 LOG_TAG(Application);
@@ -43,6 +46,9 @@ static ConfigValue to_config_value(const cJSON* item) {
     if (cJSON_IsBool(item)) {
         return ConfigValue::boolean(cJSON_IsTrue(item));
     }
+    if (cJSON_IsString(item) && item->valuestring) {
+        return ConfigValue::string(item->valuestring);
+    }
     if (cJSON_IsObject(item)) {
         auto value = ConfigValue::object({});
         for (auto child = item->child; child; child = child->next) {
@@ -71,7 +77,9 @@ static const char* get_pattern_name(Application::Pattern pattern) {
     }
 }
 
-Application::Application() : _ldr(&get_queue(), LDR_DIVIDER_RESISTOR, LDR_RESISTANCE_AT_10_LUX, LDR_GAMMA) {}
+Application::Application()
+    : _ldr(&get_queue(), LDR_DIVIDER_RESISTOR, LDR_RESISTANCE_AT_10_LUX, LDR_GAMMA),
+      _eggs([]() { return esp_random(); }) {}
 
 void Application::do_begin() {
     ApplicationBase::do_begin();
@@ -118,6 +126,23 @@ void Application::do_configuration_loaded(cJSON* data) {
              layout.describe().c_str(), _settings.lux_sensor ? "true" : "false",
              describe_curve(_settings.brightness_curve).c_str(), _settings.brightness_smoothing_seconds,
              _settings.fixed_brightness, _settings.current_budget_ma);
+
+    // The first play is planned from here, the app's start as far as the eggs go.
+    const auto now = esp_get_millis();
+    _eggs.configure(_settings.easter_eggs, now);
+
+    // Enabled with nothing to play, an empty sets for one, is most likely a slip, so it warns.
+    if (_settings.easter_eggs.enabled && !_eggs.has_choices()) {
+        ESP_LOGW(TAG, "Easter eggs: %s; %s", describe_eggs(_settings.easter_eggs).c_str(),
+                 describe_next_egg(now).c_str());
+    } else {
+        ESP_LOGI(TAG, "Easter eggs: %s; %s", describe_eggs(_settings.easter_eggs).c_str(),
+                 describe_next_egg(now).c_str());
+    }
+
+    // The layout's screen is the egg's from here: its frame is placed again.
+    _egg_frame.reset();
+    update_egg_frame(now);
 
     if (_settings.lux_sensor) {
         begin_lux_sensor();
@@ -172,8 +197,12 @@ void Application::do_process() {
         return;
     }
 
+    // The step comes every STEP_INTERVAL_MS, and also when an easter egg's next frame is due. On the
+    // step alone, a frame would show up to a step late, so that a 200 ms frame lasted anywhere from
+    // 150 to 250 ms, a stutter to the eye; this way it shows within a loop's pass, LOOP_DELAY_MS, of
+    // its time. The wrap from the last frame to the first is a frame like any other.
     const auto now = esp_get_millis();
-    if (now < _step_at) {
+    if (now < _step_at && now < _egg_due_at) {
         return;
     }
     _step_at = now + STEP_INTERVAL_MS;
@@ -209,9 +238,77 @@ void Application::step(int64_t now) {
         send_state();
     }
 
+    update_eggs(now);
+
     if (_dirty || _applied_factor != _rendered_factor) {
         render_frame(now);
     }
+}
+
+void Application::update_eggs(int64_t now) {
+    const auto before = _eggs.get_play();
+
+    switch (_eggs.update(now)) {
+        case EggScheduler::Change::STARTED:
+            log_egg_started(*_eggs.get_play());
+            break;
+        case EggScheduler::Change::ENDED:
+            log_egg_ended(*before, false, now);
+            break;
+        default:
+            break;
+    }
+
+    update_egg_frame(now);
+}
+
+void Application::update_egg_frame(int64_t now) {
+    std::optional<EggFrame> frame;
+    if (const auto& play = _eggs.get_play()) {
+        frame = EggFrame{play->animation, _eggs.get_frame(now)};
+    }
+
+    // Under a pattern as well: the frame shows the moment the pattern goes.
+    if (frame != _egg_frame) {
+        _egg_frame = frame;
+        if (frame.has_value()) {
+            _egg_screen =
+                egg_screen(*frame->animation, frame->index, _settings.layout.width(), _settings.layout.height());
+        }
+        _dirty = true;
+    }
+
+    _egg_due_at = _eggs.get_next_change_at(now).value_or(INT64_MAX);
+}
+
+void Application::log_egg_started(const EggScheduler::Play& play) {
+    const auto set = play.set ? play.set->name : "unknown";
+
+    if (play.is_from_console()) {
+        ESP_LOGI(TAG, "Easter egg: %s, of the %s set, from the console, until egg off", play.animation->name, set);
+    } else {
+        ESP_LOGI(TAG, "Easter egg: %s, of the %s set, for %g s", play.animation->name, set,
+                 (*play.ends_at - play.started_at) / 1000.0);
+    }
+}
+
+void Application::log_egg_ended(const EggScheduler::Play& play, bool stopped, int64_t now) {
+    ESP_LOGI(TAG, "Easter egg: %s ended%s; %s", play.animation->name, stopped ? ", by egg off from the console" : "",
+             describe_next_egg(now).c_str());
+}
+
+std::string Application::describe_next_egg(int64_t now) {
+    const auto next_at = _eggs.get_next_at();
+    if (next_at.has_value()) {
+        return strformat("the next plays in %.1f min", (*next_at - now) / 60000.0);
+    }
+    if (_eggs.get_play().has_value()) {
+        return "the next is planned when this one ends";
+    }
+    if (!_settings.easter_eggs.enabled) {
+        return "none is planned: the eggs are disabled";
+    }
+    return "none is planned: the enabled sets hold no animation";
 }
 
 void Application::on_lux(float lux) {
@@ -283,8 +380,19 @@ void Application::on_screen(const std::string& payload) {
     }
 }
 
+// The console's pattern over the easter egg over the published screen.
+const Screen& Application::get_shown_screen() const {
+    if (_pattern != Pattern::NONE) {
+        return _pattern_screen;
+    }
+    if (_egg_frame.has_value()) {
+        return _egg_screen;
+    }
+    return _screen;
+}
+
 void Application::render_frame(int64_t now) {
-    const auto& screen = _pattern == Pattern::NONE ? _screen : _pattern_screen;
+    const auto& screen = get_shown_screen();
 
     const auto frame = render(screen.pixels, _applied_factor, _settings.current_budget_ma, _led_of_pixel, _next_leds);
 
@@ -356,7 +464,44 @@ void Application::set_pattern(Pattern pattern) {
     }
 }
 
+void Application::play_egg(const Animation& animation) {
+    const auto now = esp_get_millis();
+
+    _eggs.play(animation, now);
+    log_egg_started(*_eggs.get_play());
+
+    update_egg_frame(now);
+
+    // At once, so that the console's answer has the egg's frame.
+    if (_configured) {
+        render_frame(now);
+    }
+}
+
+bool Application::stop_egg() {
+    const auto now = esp_get_millis();
+    const auto before = _eggs.get_play();
+
+    if (!_eggs.stop(now)) {
+        return false;
+    }
+
+    log_egg_ended(*before, true, now);
+
+    update_egg_frame(now);
+
+    if (_configured) {
+        render_frame(now);
+    }
+
+    return true;
+}
+
 Application::Status Application::get_status() {
+    const auto now = esp_get_millis();
+    const auto& play = _eggs.get_play();
+    const auto next_at = _eggs.get_next_at();
+
     return {
         .layout = _settings.layout,
         .screen_topic = _screen_topic,
@@ -371,6 +516,14 @@ Application::Status Application::get_status() {
         .smoothing_seconds = _settings.brightness_smoothing_seconds,
         .current_budget_ma = _settings.current_budget_ma,
         .frame = _frame,
+        .eggs =
+            {
+                .settings = _settings.easter_eggs,
+                .has_choices = _eggs.has_choices(),
+                .play = play,
+                .played_ms = play.has_value() ? now - play->started_at : 0,
+                .next_in_ms = next_at.has_value() ? std::optional(*next_at - now) : std::nullopt,
+            },
     };
 }
 

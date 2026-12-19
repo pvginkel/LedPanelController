@@ -6,8 +6,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "Signal.h"
+#include "eggs/Animations.h"
 #include "esp_app_desc.h"
 #include "esp_console.h"
 #include "esp_heap_caps.h"
@@ -88,6 +90,45 @@ static const char* pattern_name(Application::Pattern pattern) {
     }
 }
 
+// The easter egg that plays, or when the next does, in a line.
+static void print_egg(const Application::EggStatus& eggs, bool under_pattern) {
+    if (eggs.play.has_value()) {
+        const auto& play = *eggs.play;
+        const auto set = play.set ? play.set->name : "unknown";
+        const auto pattern = under_pattern ? ", under the pattern" : "";
+
+        if (play.is_from_console()) {
+            printf("Easter egg: %s, of the %s set, from the console, %" PRId64 " s in, until egg off%s\n",
+                   play.animation->name, set, eggs.played_ms / 1000, pattern);
+        } else {
+            printf("Easter egg: %s, of the %s set, %" PRId64 " s of %g s%s\n", play.animation->name, set,
+                   eggs.played_ms / 1000, (*play.ends_at - play.started_at) / 1000.0, pattern);
+        }
+    } else if (eggs.next_in_ms.has_value()) {
+        printf("Easter egg: none playing, the next in %.1f min\n", *eggs.next_in_ms / 60000.0);
+    } else if (!eggs.settings.enabled) {
+        printf("Easter egg: none playing, and none planned: the eggs are disabled\n");
+    } else {
+        printf("Easter egg: none playing, and none planned: the enabled sets hold no animation\n");
+    }
+}
+
+// The egg command's answer: the animations by set, the configuration, and the egg.
+static void print_eggs(const Application::Status& status) {
+    printf("Animations:\n");
+    for (const auto& set : EGG_SETS) {
+        printf("  %s:", set.name);
+        for (size_t i = 0; i < set.animations.size(); i++) {
+            printf("%s %s", i ? "," : "", set.animations[i]->name);
+        }
+        printf("\n");
+    }
+
+    printf("Configuration: %s\n", describe_eggs(status.eggs.settings).c_str());
+
+    print_egg(status.eggs, status.pattern != Application::Pattern::NONE);
+}
+
 static void print_status(const Application::Status& status) {
     const auto& layout = status.layout;
 
@@ -112,8 +153,10 @@ static void print_status(const Application::Status& status) {
     }
 
     if (status.pattern != Application::Pattern::NONE) {
-        printf("Pattern: %s, over the screen until pattern off\n", pattern_name(status.pattern));
+        printf("Pattern: %s, over the screen and any easter egg until pattern off\n", pattern_name(status.pattern));
     }
+
+    print_egg(status.eggs, status.pattern != Application::Pattern::NONE);
 
     if (!status.lux_sensor) {
         printf("Lux: no sensor, so the factor is fixedBrightness\n");
@@ -137,8 +180,8 @@ static void print_status(const Application::Status& status) {
     }
 }
 
-// status: prints the layout, the screen topic and what came on it, the lux, the factor and the
-// last frame's current.
+// status: prints the layout, the screen topic and what came on it, the pattern and the easter egg,
+// the lux, the factor and the last frame's current.
 static int status_command(void* context, int argc, char** argv) {
     const auto application = (Application*)context;
 
@@ -189,6 +232,73 @@ static int pattern_command(void* context, int argc, char** argv) {
     return 0;
 }
 
+// The animations' names, for the egg command's usage: "booty-shake, santa-head".
+static std::string list_animations() {
+    std::string names;
+    for (const auto& set : EGG_SETS) {
+        for (const auto animation : set.animations) {
+            names += (names.empty() ? "" : ", ") + std::string(animation->name);
+        }
+    }
+    return names;
+}
+
+// egg [<animation>|off]: plays an easter egg's animation now, until egg off, whatever the
+// configuration, or ends the egg that plays, the console's or the schedule's. Without an argument,
+// it prints the animations by set, the configuration, and the egg that plays or when the next does.
+static int egg_command(void* context, int argc, char** argv) {
+    const auto application = (Application*)context;
+
+    if (argc > 2) {
+        printf("Usage: egg [<animation>|off], where <animation> is one of %s\n", list_animations().c_str());
+        return 1;
+    }
+
+    const auto status = std::make_shared<Application::Status>();
+
+    if (argc == 1) {
+        if (!run_on_app_task(application, [application, status]() { *status = application->get_status(); })) {
+            return 1;
+        }
+
+        print_eggs(*status);
+        return 0;
+    }
+
+    if (strcmp(argv[1], "off") == 0) {
+        const auto stopped = std::make_shared<bool>();
+
+        if (!run_on_app_task(application, [application, status, stopped]() {
+                *stopped = application->stop_egg();
+                *status = application->get_status();
+            })) {
+            return 1;
+        }
+
+        if (!*stopped) {
+            printf("No easter egg was playing\n");
+        }
+        print_egg(status->eggs, status->pattern != Application::Pattern::NONE);
+        return 0;
+    }
+
+    const auto animation = find_animation(argv[1]);
+    if (!animation) {
+        printf("No animation %s: the animations are %s\n", argv[1], list_animations().c_str());
+        return 1;
+    }
+
+    if (!run_on_app_task(application, [application, animation, status]() {
+            application->play_egg(*animation);
+            *status = application->get_status();
+        })) {
+        return 1;
+    }
+
+    print_egg(status->eggs, status->pattern != Application::Pattern::NONE);
+    return 0;
+}
+
 esp_err_t Console::begin() {
     esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
     repl_config.prompt = PROMPT;
@@ -205,15 +315,23 @@ esp_err_t Console::begin() {
 
     // The bench's hooks. A hook reaches the app through _application, on the app task.
     ESP_ERROR_RETURN(add_command("status", nullptr,
-                                 "Print the layout, the screen topic and the screens received, the lux, the target "
-                                 "and applied factor, and the last frame's estimated current and cap",
+                                 "Print the layout, the screen topic and the screens received, the pattern and the "
+                                 "easter egg, the lux, the target and applied factor, and the last frame's estimated "
+                                 "current and cap",
                                  status_command, _application));
     ESP_ERROR_RETURN(add_command("pattern", "<orientation|white|off>",
-                                 "Show a pattern over the published screen until pattern off. orientation: the "
-                                 "top-left pixel red, the top row fading green to the right, the left column fading "
-                                 "blue downwards. white: full white at brightness 255, through the factor and the "
-                                 "current cap",
+                                 "Show a pattern over the published screen and any easter egg until pattern off. "
+                                 "orientation: the top-left pixel red, the top row fading green to the right, the "
+                                 "left column fading blue downwards. white: full white at brightness 255, through "
+                                 "the factor and the current cap",
                                  pattern_command, _application));
+    ESP_ERROR_RETURN(add_command("egg", "[<animation>|off]",
+                                 "Play an easter egg's animation now, over the published screen and the scheduled "
+                                 "egg, until egg off, whatever the configuration; a pattern holds over it. off: end "
+                                 "the egg that plays, the console's or the schedule's, and plan the next. Without an "
+                                 "argument: the animations by set, the configuration, and the egg that plays or when "
+                                 "the next does",
+                                 egg_command, _application));
 
     ESP_ERROR_RETURN(esp_console_start_repl(repl));
 

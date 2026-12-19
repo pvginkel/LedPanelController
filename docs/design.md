@@ -1,10 +1,11 @@
 # LedPanelController: the display firmware
 
-The firmware for an ESP32-S3 that drives a chain of WS2812B panels. It does five things: it shows
+The firmware for an ESP32-S3 that drives a chain of WS2812B panels. It does six things: it shows
 the screen published to one retained MQTT topic, sets its brightness by the room's light, keeps
-within the supply's current, publishes the lux to Home Assistant, and takes its configuration and
-its updates from IoT Support. No effects, no animation, no web interface; no API but the topic. It
-knows nothing of whoever publishes the screen.
+within the supply's current, publishes the lux to Home Assistant, takes its configuration and its
+updates from IoT Support, and, when the configuration enables them, now and then plays an easter
+egg, a short animation, over the screen. No other effects or animation, no web interface; no API
+but the topic. It knows nothing of whoever publishes the screen.
 
 It is built on the operator's esp-libs: an `Application` deriving from esp-mdm's `ApplicationBase`
 (IoT Support, OTA, coredumps, the log sink), esp-mqtt-support for MQTT and Home Assistant's
@@ -80,6 +81,7 @@ The device reads its configuration at boot, and a change saved in IoT Support re
 | `brightnessSmoothingSeconds` | number 0–300 | `10` |
 | `fixedBrightness` | number 0–1 | `0.4` |
 | `currentBudgetMa` | integer 100–10000 | `600` |
+| `easterEggs` | object, below | off |
 
 **The layout and the curve are taken whole or not at all.** One refused part, a panel's rotation or
 a point's lux, and the whole of it takes its default, with one warning: half a layout lights the
@@ -124,6 +126,33 @@ Four panels in a square, the chain along the top and back along the bottom upsid
 ```
 
 `pattern orientation` on the console checks a layout by eye.
+
+### The easter eggs
+
+| Field | Type and range | Default |
+|---|---|---|
+| `enabled` | bool | `false` |
+| `durationSeconds` | number 1–3600: how long one play lasts | `30` |
+| `intervalStartMinutes`, `intervalEndMinutes` | number 1–1440, fractions too, the end not below the start | `20`, `30` |
+| `sets` | array of set names; the only set is `christmas` | `[]` |
+
+Unlike the layout, the easter eggs are taken field by field: a refused field takes its default and
+the others stay. An `easterEggs` that is not an object takes the defaults. The interval's two ends
+are a pair: when the end is below the start, both take their defaults, with one warning, such as
+`Device configuration: easterEggs.intervalEndMinutes is 10, below intervalStartMinutes 15; taking
+the defaults 20 and 30`. A start alone above 30 meets the default end, so it needs an end beside it.
+In `sets`, an item that is not a string, or not a known set, or a set named a second time, is
+skipped with a warning, such as `Device configuration: easterEggs.sets[0] is "easter", not a known
+set; skipping it`, and the rest are kept; a `sets` that is not an array is `[]`.
+
+```json
+{
+  "easterEggs": {
+    "enabled": true, "sets": ["christmas"],
+    "durationSeconds": 30, "intervalStartMinutes": 20, "intervalEndMinutes": 30
+  }
+}
+```
 
 ## The brightness
 
@@ -176,6 +205,56 @@ the lux 10 % and at least 1 lx from the last line's, or either factor 0.01 from 
 5 s after the last line. The LDR's own line for each reading is turned down to WARN, so the
 log sink is not flooded.
 
+## The easter eggs
+
+Short animations that now and then play over the published screen, by set:
+
+| Set | Animation | Frames |
+|---|---|---|
+| `christmas` | `booty-shake`: a stick-figure Santa swinging his hips | 8 |
+| `christmas` | `santa-head`: a Santa head swaying and bobbing | 4 |
+
+**The art** is `docs/easter-eggs.md`, as the operator approved it in a simulator: each frame an
+8x8 grid of palette keys, `.` an LED fully off. `main/eggs/Animations.cpp` holds the grids
+themselves as strings, and the palette by key; a host test reads the doc and holds every frame to
+its grid, key for key. Each frame shows for 200 ms, `BOOTY_SHAKE_FRAME_MS` and
+`SANTA_HEAD_FRAME_MS`; the frames play in order and wrap from the last to the first.
+
+**On the screen**, each axis is placed on its own: on a screen at least 8 along it, the art is
+centred, `(size − 8) / 2` rounded down from the start; on a smaller one it starts at 0 and is
+cropped. The pixels around it are off. A pixel of the art is its palette colour at brightness 255,
+and the frame renders like any screen: the room's factor, the gamma, the current cap and the chain.
+No colour is corrected for the LEDs; the palette is the doc's. At the default curve's darkest, 0.15,
+the darker channels round away: boot brown is 2, 1, 0 and skin 4, 3, 2.
+
+**The schedule.** With `enabled` and an animation in the enabled sets, the first play is planned a
+uniformly random time between `intervalStartMinutes` and `intervalEndMinutes` after the
+configuration loads, and each next one as far after the end of the play before. A play shows an
+animation chosen at random from the enabled sets', never the one of the play before while there is
+another, loops it, and ends when `durationSeconds` are up, mid-loop or not. The random source is
+`esp_random()`.
+
+**What shows.** The console's pattern, over an easter egg, over the published screen. While an egg
+plays, the screens that come on the topic are kept and counted as ever, and the latest shows when
+it ends. Under a pattern, the egg's time runs on, and whatever frame is due shows when the pattern
+goes. The egg command's play (below) takes the place of the scheduled one. The app task steps at
+each frame's time as well as every 50 ms, so a frame shows within a loop's pass, 10 ms, of its
+time, and the wrap is a frame like any other. A frame goes to the strip in one transmission.
+
+**The log**, at INFO:
+
+```
+Application: Easter eggs: enabled true, durationSeconds 30, intervalStartMinutes 20, intervalEndMinutes 30, sets christmas; the next plays in 24.6 min
+Application: Easter egg: santa-head, of the christmas set, for 30 s
+Application: Easter egg: santa-head ended; the next plays in 21.3 min
+Application: Easter egg: booty-shake, of the christmas set, from the console, until egg off
+Application: Easter egg: booty-shake ended, by egg off from the console; the next plays in 27.0 min
+```
+
+The first goes out at boot, after the configuration's line, at WARN when the eggs are enabled with
+nothing to play, an empty `sets` for one: `…, sets none; none is planned: the enabled sets hold no
+animation`.
+
 ## Home Assistant
 
 Through esp-mqtt-support's discovery, on the device's retained state topic, its availability from
@@ -193,13 +272,21 @@ Nothing else. Without the sensor, esp-mqtt-support prunes the Illuminance an ear
 
 USB-Serial-JTAG, the board's USB-C, prompt `panel> `. The bench drives it.
 
-- `status`: the layout and its panels, the screen topic, the screens received since boot, the lux,
-  the target and applied factor, and the last frame's estimated current, budget and cap scale.
-- `pattern <orientation|white|off>`: a pattern over the published screen, until `pattern off`.
-  `orientation` lights the top-left pixel red, the rest of the top row green fading to the right,
-  and the rest of the left column blue fading down, so a panel's rotation and place read off it.
+- `status`: the layout and its panels, the screen topic, the screens received since boot, the
+  pattern and the easter egg, the lux, the target and applied factor, and the last frame's
+  estimated current, budget and cap scale.
+- `pattern <orientation|white|off>`: a pattern over the published screen and any easter egg, until
+  `pattern off`. `orientation` lights the top-left pixel red, the rest of the top row green fading
+  to the right, and the rest of the left column blue fading down, so a panel's rotation and place
+  read off it.
   `white` is full white at brightness 255, through the factor and the cap, to exercise the cap.
   Each prints `status` after.
+- `egg [<animation>|off]`: `egg booty-shake` or `egg santa-head` plays the animation now, looping
+  until `egg off`, whatever the configuration says, in the place of a scheduled play; a pattern
+  still holds over it. `egg off` ends whatever egg plays, the console's or the schedule's, and the
+  schedule plans its next play from then. `egg` alone prints the animations by set, the
+  configuration, and what plays or when the next play is. A play or an `off` prints the egg's line
+  after. The bench looks at the colours this way, without waiting for the schedule.
 - `version`, `heap`, `help`.
 
 ## The code
@@ -211,8 +298,10 @@ USB-Serial-JTAG, the board's USB-C, prompt `panel> `. The bench drives it.
 - The pure logic, standard C++ only, under the host tests in `test/` (GoogleTest; the test build's
   configure fails on any other include): `main/config/` (the configuration and the value
   abstraction the Application adapts cJSON to), `main/display/` (the layout and its pixel-to-LED
-  map, the screen payload, the renderer with the gamma and the cap, the patterns), and
-  `main/brightness/` (the curve, the smoother, and the gates on the log line and Home Assistant).
+  map, the screen payload, the renderer with the gamma and the cap, the patterns),
+  `main/brightness/` (the curve, the smoother, and the gates on the log line and Home Assistant),
+  and `main/eggs/` (the easter eggs' art and palette, a frame's place on the screen, and the
+  schedule).
 
 The gates, from the repository: `kc project build` (`idf.py build`; it fails when the image passes
 1.75 MiB), `kc project test` (the build, then the host tests), `kc project lint` (clang-format over

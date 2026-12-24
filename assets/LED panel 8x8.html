@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dancing Santa on 8×8</title>
+<meta name="claude:search" content="A simulation of an 8×8 RGB LED matrix playing dancing Santa loops in pixel art. Switch between six stick-figure dances (star jumps, disco, can-can, arm wave, cartwheel, booty shake) and a full-body, a slim and a head-only Santa, change the speed, add a diffuser, and shrink the panel to judge how it reads from a distance. Dark page with a glowing LED panel, frame strip and colour list. Also: WS2812 NeoPixel matrix mockup, pixel art sprite animation preview.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Single dark theme by choice: an LED panel only reads against a dark bench. Layout: panel stage left, controls right, frames and colours below. */
+:root{color-scheme:dark;--bench:#15181d;--surface:#1c2027;--line:#2c323b;--ink:#e7e3da;--muted:#8f96a1;--accent:#f2b544;--pcb:#07080a;
+  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{background:var(--bench)}
+body{margin:0;background:var(--bench);color:var(--ink);font:16px/1.5 var(--body)}
+main{max-width:920px;margin:0 auto;padding:32px 20px 48px;display:grid;gap:28px}
+h1,h2{margin:0;text-wrap:balance}
+h2{font:500 12px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+p{margin:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header{display:grid;gap:8px}
+h1{font:600 28px/1.2 var(--body)}
+.lede{color:var(--muted);max-width:62ch}
+</style>
+<header>
+  <h1>Dancing Santa on an 8×8 RGB panel</h1>
+  <p class="lede">A simulation of a 64-LED matrix playing short dance loops. Shrink the panel to see how each one reads from across the room.</p>
+</header>
+
+<style>
+.bench{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:20px;align-items:stretch}
+.stage{background:var(--surface);border:1px solid var(--line);border-radius:10px;min-height:440px;padding:20px;display:grid;place-items:center}
+.panel{--size:246px;width:min(var(--size),100%);container-type:inline-size}
+.pcb{background:var(--pcb);padding:2.5cqw;border-radius:3cqw;overflow:hidden}
+.leds{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1}
+.led{--c:#16181c;background:#16181c;border-radius:20%;transform:scale(.62)}
+.led.on{background:radial-gradient(circle,color-mix(in srgb,var(--c),#fff 55%) 0 18%,var(--c) 62%);box-shadow:0 0 3.2cqw .5cqw var(--c)}
+.diffused .leds{filter:blur(1.3cqw)}
+.diffused .led{transform:none;border-radius:0;background:#0d0e11;box-shadow:none}
+.diffused .led.on{background:var(--c)}
+
+.controls{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;display:grid;gap:18px;align-content:start}
+.group{display:grid;gap:8px;border:0;margin:0;padding:0;min-width:0}
+.group>legend,.group>label.cap{padding:0;font:500 12px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.group>label.cap{margin-bottom:0;display:flex;justify-content:space-between}
+.seg{display:grid;gap:6px}
+.seg.two{grid-template-columns:1fr 1fr}
+.seg.two label:last-child:nth-child(odd){grid-column:1/-1}
+.seg label{position:relative;display:block}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.seg span{display:block;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:14px;text-align:center;color:var(--ink)}
+.seg input:checked+span{border-color:var(--accent);color:var(--accent);background:rgb(242 181 68 / .08)}
+.seg input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+output{font-variant-numeric:tabular-nums;color:var(--ink)}
+.check{display:flex;gap:10px;align-items:center;font-size:14px;cursor:pointer}
+.check input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+button.play{font:500 14px/1 var(--body);color:var(--pcb);background:var(--accent);border:0;border-radius:6px;padding:11px 14px;cursor:pointer}
+@media (max-width:720px){.bench{grid-template-columns:minmax(0,1fr)}.stage{min-height:0;padding:16px}}
+</style>
+<section class="bench" aria-label="Panel preview">
+  <div class="stage">
+    <div class="panel" id="panel">
+      <div class="pcb"><div class="leds" id="leds" role="img" aria-label="8 by 8 LED panel showing an animated Santa"></div></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <fieldset class="group">
+      <legend>Stick Santa</legend>
+      <div class="seg two">
+        <label><input type="radio" name="variant" id="v-star" value="star" checked><span>Star jumps</span></label>
+        <label><input type="radio" name="variant" id="v-disco" value="disco"><span>Disco</span></label>
+        <label><input type="radio" name="variant" id="v-cancan" value="cancan"><span>Can-can</span></label>
+        <label><input type="radio" name="variant" id="v-wave" value="wave"><span>Arm wave</span></label>
+        <label><input type="radio" name="variant" id="v-wheel" value="wheel"><span>Cartwheel</span></label>
+        <label><input type="radio" name="variant" id="v-shake" value="shake"><span>Booty shake</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Pixel Santa</legend>
+      <div class="seg two">
+        <label><input type="radio" name="variant" id="v-body" value="body"><span>Full body</span></label>
+        <label><input type="radio" name="variant" id="v-slim" value="slim"><span>Slim body</span></label>
+        <label><input type="radio" name="variant" id="v-head" value="head"><span>Head only</span></label>
+      </div>
+    </fieldset>
+
+    <div class="group">
+      <label class="cap" for="fps">Speed <output id="fps-out" for="fps">5 fps</output></label>
+      <input type="range" id="fps" min="1" max="12" step="1" value="5">
+    </div>
+
+    <fieldset class="group">
+      <legend>Size on screen</legend>
+      <div class="seg">
+        <label><input type="radio" name="size" id="s-far" value="far"><span>Across the room</span></label>
+        <label><input type="radio" name="size" id="s-desk" value="desk" checked><span>About actual size</span></label>
+        <label><input type="radio" name="size" id="s-close" value="close"><span>Close up</span></label>
+      </div>
+    </fieldset>
+
+    <label class="check" for="diffuser"><input type="checkbox" id="diffuser">Diffuser over the LEDs</label>
+
+    <button class="play" id="play" type="button">Pause</button>
+  </div>
+</section>
+
+<style>
+.frames{display:grid;gap:12px}
+.strip{display:flex;flex-wrap:wrap;gap:12px}
+.thumb{background:var(--pcb);border:1px solid var(--line);border-radius:6px;padding:6px;cursor:pointer;display:grid;gap:6px;justify-items:center;color:var(--muted);font:400 11px/1 var(--mono)}
+.thumb[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.mini{display:grid;grid-template-columns:repeat(8,9px);grid-auto-rows:9px}
+.caption{color:var(--muted);max-width:62ch}
+</style>
+<section class="frames">
+  <h2 id="frames-title">Frames</h2>
+  <div class="strip" id="strip"></div>
+  <p class="caption" id="caption"></p>
+</section>
+
+<style>
+.colours{display:grid;gap:12px}
+.swatches{display:flex;flex-wrap:wrap;gap:8px 20px;list-style:none;margin:0;padding:0}
+.swatches li{display:flex;align-items:center;gap:8px;font-size:14px}
+.swatches i{width:14px;height:14px;border-radius:3px;flex:none}
+.swatches code{font:400 12px/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.note{color:var(--muted);font-size:14px;max-width:62ch}
+</style>
+<section class="colours">
+  <h2 id="stats">Colours</h2>
+  <ul class="swatches" id="swatches"></ul>
+  <p class="note">Screen colours are approximations. Real WS2812 LEDs are far brighter, and dark tones such as the boots show up as dim orange. Black pixels are LEDs that are off.</p>
+</section>
+
+</main>
+
+<script>
+const PALETTE = {
+  R: { name: 'Suit red',      rgb: [255, 20, 24] },
+  W: { name: 'White',         rgb: [255, 250, 240] },
+  S: { name: 'Skin',          rgb: [255, 170, 110] },
+  G: { name: 'Mitten green',  rgb: [20, 220, 70] },
+  Y: { name: 'Buckle yellow', rgb: [255, 190, 20] },
+  B: { name: 'Boot brown',    rgb: [150, 85, 30] },
+  M: { name: 'Mouth',         rgb: [200, 30, 50] },
+};
+
+// Each frame is 8 rows of 8 characters. A dot is an LED that is off.
+const BODY_FRAMES = [
+  ['...RRW..', '..RRRR..', '.WWWWWW.', 'GS.SS.S.', 'RWWWWWW.', '.RRWWRRR', '.RRYYRRG', 'BB...BB.'],
+  ['...RW...', '..RRRR..', '.WWWWWW.', '.S.SS.S.', '.WWWWWW.', 'GRRWWRRG', '.RRYYRR.', '.BB..BB.'],
+  ['..WRR...', '..RRRR..', '.WWWWWW.', '.S.SS.SG', '.WWWWWWR', 'RRRWWRR.', 'GRRYYRR.', '.BB...BB'],
+  ['...WR...', '..RRRR..', '.WWWWWW.', '.S.SS.S.', '.WWWWWW.', 'GRRWWRRG', '.RRYYRR.', '.BB..BB.'],
+];
+
+// Slim Santa: head and body are 4 pixels wide, arms and legs are single pixels.
+// The head leans one pixel away from the raised arm.
+const SLIM_FRAMES = [
+  ['...WRRR.', '...WWWW.', 'G..SSSS.', '.R.WWWW.', '..RRRRR.', '..RYYR.G', '.R...R..', 'B....B..'],
+  ['..WRRR..', '..WWWW..', '..SSSS..', '..WWWW..', 'GRRRRRRG', '..RYYR..', '..R..R..', '..B..B..'],
+  ['.RRRW...', '.WWWW...', '.SSSS..G', '.WWWW.R.', '.RRRRR..', 'G.RYYR..', '..R...R.', '..B....B'],
+  ['..RRRW..', '..WWWW..', '..SSSS..', '..WWWW..', 'GRRRRRRG', '..RYYR..', '..R..R..', '..B..B..'],
+];
+
+// The head is a 6×7 sprite placed at an x offset of 0 to 2 and a y offset of 0 or 1.
+function headFrame(hatTip, x, y) {
+  const sprite = [hatTip, '.RRRR.', 'WWWWWW', 'S.SS.S', 'WSSSSW', 'WWMMWW', '.WWWW.'];
+  const rows = Array(8).fill('........');
+  sprite.forEach((row, i) => { rows[y + i] = '.'.repeat(x) + row + '.'.repeat(2 - x); });
+  return rows;
+}
+const HEAD_FRAMES = [
+  headFrame('..RRW.', 0, 0),
+  headFrame('..RW..', 1, 1),
+  headFrame('.WRR..', 2, 0),
+  headFrame('..WR..', 1, 1),
+];
+
+// Stick Santa: a one-pixel-wide figure, seven rows tall, so he has a spare row to hop or squat in.
+// Limbs are lists of [pixels outward from the spine, rows below the shoulders]; the last pixel is the mitten or boot.
+const ARM = {
+  side: [[1, 0], [2, 0], [3, 0]],
+  up: [[1, 0], [2, -1], [3, -2]],
+  down: [[1, 0], [2, 1], [3, 2]],
+  bentDown: [[1, 0], [2, 0], [3, 1]],
+  bentUp: [[1, 0], [2, 0], [3, -1]],
+};
+const LEG = {
+  together: [[1, 2], [1, 3], [1, 4]],
+  mid: [[1, 2], [1, 3], [2, 4]],
+  wide: [[1, 2], [2, 3], [3, 4]],
+  bent: [[1, 2], [2, 2], [2, 3]],
+  kick: [[1, 2], [2, 1], [3, 0]],
+};
+
+// y: -1 hops a row up, 1 squats a row down. pom: side of the hat the pom-pom hangs on. hip: belt offset.
+// la, ra, ll, rl: the arm and leg on the left and right of the panel.
+function stickFrame({ y = 0, pom = 1, hip = 0, la, ra, ll, rl }) {
+  const grid = Array.from({ length: 8 }, () => Array(8).fill('.'));
+  const put = (dx, dy, key) => {
+    const col = 3 + dx, row = 3 + y + dy;
+    if (row >= 0 && row < 8 && col >= 0 && col < 8) grid[row][col] = key;
+  };
+  const limb = (shape, side, end) => shape.forEach(([out, dy], i) => put(side * out, dy, i === shape.length - 1 ? end : 'R'));
+  limb(ll, -1, 'B'); limb(rl, 1, 'B');
+  put(hip, 1, 'Y');
+  limb(la, -1, 'G'); limb(ra, 1, 'G');
+  put(0, 0, 'W'); put(0, -1, 'S'); put(0, -2, 'R'); put(pom, -2, 'W');
+  return grid.map((row) => row.join(''));
+}
+
+const STAR_FRAMES = [
+  { pom: 1, la: ARM.down, ra: ARM.down, ll: LEG.together, rl: LEG.together },
+  { y: -1, pom: 1, la: ARM.side, ra: ARM.side, ll: LEG.mid, rl: LEG.mid },
+  { pom: -1, la: ARM.up, ra: ARM.up, ll: LEG.wide, rl: LEG.wide },
+  { y: -1, pom: -1, la: ARM.side, ra: ARM.side, ll: LEG.mid, rl: LEG.mid },
+].map(stickFrame);
+
+const discoDip = (pom) => ({ y: 1, pom, la: ARM.bentDown, ra: ARM.bentDown, ll: LEG.bent, rl: LEG.bent });
+const discoRight = { pom: -1, hip: -1, la: ARM.bentDown, ra: ARM.up, ll: LEG.together, rl: LEG.mid };
+const discoLeft = { pom: 1, hip: 1, la: ARM.up, ra: ARM.bentDown, ll: LEG.mid, rl: LEG.together };
+const DISCO_FRAMES = [
+  discoRight, discoDip(-1), discoRight, discoDip(-1),
+  discoLeft, discoDip(1), discoLeft, discoDip(1),
+].map(stickFrame);
+
+const CANCAN_FRAMES = [
+  { pom: 1, la: ARM.side, ra: ARM.side, ll: LEG.together, rl: LEG.together },
+  { pom: 1, la: ARM.side, ra: ARM.side, ll: LEG.together, rl: LEG.bent },
+  { pom: -1, la: ARM.up, ra: ARM.up, ll: LEG.together, rl: LEG.kick },
+  { pom: -1, la: ARM.side, ra: ARM.side, ll: LEG.together, rl: LEG.together },
+  { pom: -1, la: ARM.side, ra: ARM.side, ll: LEG.bent, rl: LEG.together },
+  { pom: 1, la: ARM.up, ra: ARM.up, ll: LEG.kick, rl: LEG.together },
+].map(stickFrame);
+
+// A sine wave runs from the left mitten through the shoulders to the right mitten.
+const WAVE_FRAMES = Array.from({ length: 8 }, (_, t) => {
+  const phase = (t * Math.PI) / 4;
+  const round = (v) => Math.sign(v) * Math.round(Math.abs(v));
+  const arm = (side) => [
+    [1, 0],
+    [2, round(Math.sin(phase - (side * Math.PI) / 3))],
+    [3, round(2 * Math.sin(phase - (side * Math.PI) / 2))],
+  ];
+  return stickFrame({
+    pom: t < 4 ? 1 : -1,
+    la: arm(-1), ra: arm(1),
+    ll: t === 6 || t === 7 ? LEG.mid : LEG.together,
+    rl: t === 2 || t === 3 ? LEG.mid : LEG.together,
+  });
+});
+
+// Booty shake: a full-height stick Santa with a three-pixel-wide seat. Head and boots stay put
+// while the seat swings up to two pixels either way, so the trunk and legs lean to follow it.
+const SHAKE_FRAMES = [0, 1, 2, 1, 0, -1, -2, -1].map((lean, t) => {
+  const grid = Array.from({ length: 8 }, () => Array(8).fill('.'));
+  const put = (row, col, key) => { grid[row][col] = key; };
+  const seat = 3 + lean;
+  const waist = 3 + Math.trunc(lean / 2);
+  const arm = [ARM.side, ARM.bentUp, ARM.up][Math.abs(lean)];
+  for (const side of [-1, 1]) {
+    put(7, 3 + side, 'B');
+    put(6, waist + side, 'R');
+    put(5, seat + side, 'R');
+    put(4, seat + side, 'R');
+    arm.forEach(([out, dy], i) => put(2 + dy, 3 + side * out, i === arm.length - 1 ? 'G' : 'R'));
+  }
+  put(4, seat, 'Y');
+  put(3, waist, 'R');
+  put(2, 3, 'W'); put(1, 3, 'S'); put(0, 3, 'R');
+  put(0, t >= 1 && t <= 4 ? 2 : 4, 'W');
+  return grid.map((row) => row.join(''));
+});
+
+// Cartwheel: two drawings, upright and tilted 45°, each turned a quarter at a time.
+const quarterTurn = (rows) => rows.map((_, r) => rows.map((_, c) => rows[7 - c][r]).join(''));
+const WHEEL_FRAMES = [];
+{
+  let upright = ['G..RW..G', '.R.SS.R.', '..RWWR..', '...RR...', '...YY...', '..R..R..', '.R....R.', 'B......B'];
+  let tilted = ['...G..RW', '...R.SR.', '...RWS..', '...RRRRG', 'BRRYR...', '....R...', '....R...', '....B...'];
+  for (let i = 0; i < 4; i++) {
+    WHEEL_FRAMES.push(upright, tilted);
+    upright = quarterTurn(upright);
+    tilted = quarterTurn(tilted);
+  }
+}
+
+const VARIANTS = {
+  star: {
+    frames: STAR_FRAMES,
+    caption: 'Arms and legs swing out and back in, with a one-row hop between each landing. The pom-pom flips sides every time he lands.',
+  },
+  disco: {
+    frames: DISCO_FRAMES,
+    caption: 'He points up to one side with his hip pushed out the other way, drops into a squat, and points again. After two points he switches sides.',
+  },
+  cancan: {
+    frames: CANCAN_FRAMES,
+    caption: 'Knee up, then a kick to shoulder height with both arms thrown in the air, first the right leg and then the left.',
+  },
+  wave: {
+    frames: WAVE_FRAMES,
+    caption: 'A wave rolls from one mitten through the shoulders to the other, so one arm rises as the other falls. A foot taps out as the wave passes.',
+  },
+  wheel: {
+    frames: WHEEL_FRAMES,
+    caption: 'A spread-eagled Santa turning an eighth of a circle per frame. His trunk is two pixels wide so that he can spin around the centre of the panel.',
+  },
+  shake: {
+    frames: SHAKE_FRAMES,
+    caption: 'His head and boots stay put while his seat swings two pixels out to each side and the legs lean to follow. The arms pump up as the hips reach the end of each swing.',
+  },
+  body: {
+    frames: BODY_FRAMES,
+    caption: 'The arms swap up and down, one boot steps out, and the pom-pom swings across the hat. Every move is a single pixel.',
+  },
+  slim: {
+    frames: SLIM_FRAMES,
+    caption: 'Head and body are four pixels wide, which frees up room for arms and legs two pixels long. He raises an arm, kicks a leg and leans his head away. The price is a face without eyes.',
+  },
+  head: {
+    frames: HEAD_FRAMES,
+    caption: 'The head sways one pixel left and right and bobs one row, with the pom-pom trailing behind. Fewer parts, so the face gets more pixels.',
+  },
+};
+const SIZES = { far: '64px', desk: '246px', close: '400px' };
+
+const COUNT_WORDS = { 4: 'four', 6: 'six', 8: 'eight' };
+
+const state = { variant: 'star', fps: 5, size: 'desk', diffuser: false, playing: true, frame: 0 };
+let timer = null;
+
+const $ = (id) => document.getElementById(id);
+const css = (key) => `rgb(${PALETTE[key].rgb.join(' ')})`;
+
+const leds = [];
+for (let i = 0; i < 64; i++) {
+  const led = document.createElement('div');
+  led.className = 'led';
+  $('leds').append(led);
+  leds.push(led);
+}
+
+function drawPanel() {
+  const rows = VARIANTS[state.variant].frames[state.frame];
+  leds.forEach((led, i) => {
+    const key = rows[i >> 3][i & 7];
+    const on = key !== '.';
+    led.classList.toggle('on', on);
+    if (on) led.style.setProperty('--c', css(key));
+  });
+  document.querySelectorAll('.thumb').forEach((thumb, i) => {
+    thumb.setAttribute('aria-pressed', String(i === state.frame));
+  });
+}
+
+function buildVariant() {
+  const { frames, caption } = VARIANTS[state.variant];
+  const strip = $('strip');
+  strip.textContent = '';
+  frames.forEach((rows, n) => {
+    const thumb = document.createElement('button');
+    thumb.type = 'button';
+    thumb.className = 'thumb';
+    thumb.setAttribute('aria-label', `Show frame ${n + 1}`);
+    const mini = document.createElement('span');
+    mini.className = 'mini';
+    for (const key of rows.join('')) {
+      const cell = document.createElement('span');
+      if (key !== '.') cell.style.background = css(key);
+      mini.append(cell);
+    }
+    const label = document.createElement('span');
+    label.textContent = `Frame ${n + 1}`;
+    thumb.append(mini, label);
+    thumb.addEventListener('click', () => { state.frame = n; setPlaying(false); drawPanel(); });
+    strip.append(thumb);
+  });
+
+  const used = Object.keys(PALETTE).filter((key) => frames.some((rows) => rows.join('').includes(key)));
+  const swatches = $('swatches');
+  swatches.textContent = '';
+  used.forEach((key) => {
+    const item = document.createElement('li');
+    const chip = document.createElement('i');
+    chip.style.background = css(key);
+    const code = document.createElement('code');
+    code.textContent = PALETTE[key].rgb.join(', ');
+    item.append(chip, PALETTE[key].name, code);
+    swatches.append(item);
+  });
+  $('stats').textContent = `64 LEDs, ${frames.length} frames, ${used.length} colours`;
+  $('caption').textContent = caption;
+  $('frames-title').textContent = `The ${COUNT_WORDS[frames.length] ?? frames.length} frames`;
+}
+
+function schedule() {
+  clearInterval(timer);
+  timer = null;
+  if (!state.playing) return;
+  timer = setInterval(() => {
+    state.frame = (state.frame + 1) % VARIANTS[state.variant].frames.length;
+    drawPanel();
+  }, 1000 / state.fps);
+}
+
+function setPlaying(playing) {
+  state.playing = playing;
+  $('play').textContent = playing ? 'Pause' : 'Play';
+  schedule();
+}
+
+function applySettings() {
+  $('panel').style.setProperty('--size', SIZES[state.size]);
+  $('panel').classList.toggle('diffused', state.diffuser);
+  $('fps-out').textContent = `${state.fps} fps`;
+}
+
+document.querySelectorAll('input[name=variant]').forEach((input) => {
+  input.addEventListener('change', () => {
+    state.variant = input.value;
+    state.frame = 0;
+    buildVariant();
+    drawPanel();
+  });
+});
+document.querySelectorAll('input[name=size]').forEach((input) => {
+  input.addEventListener('change', () => { state.size = input.value; applySettings(); });
+});
+$('fps').addEventListener('input', (event) => {
+  state.fps = Number(event.target.value);
+  applySettings();
+  schedule();
+});
+$('diffuser').addEventListener('change', (event) => { state.diffuser = event.target.checked; applySettings(); });
+$('play').addEventListener('click', () => setPlaying(!state.playing));
+
+function start(saved) {
+  const restored = saved && typeof saved === 'object' ? saved : {};
+  if (restored.variant in VARIANTS) state.variant = restored.variant;
+  if (restored.size in SIZES) state.size = restored.size;
+  if (Number.isInteger(restored.fps) && restored.fps >= 1 && restored.fps <= 12) state.fps = restored.fps;
+  if (typeof restored.diffuser === 'boolean') state.diffuser = restored.diffuser;
+  if (typeof restored.playing === 'boolean') state.playing = restored.playing;
+  else if (matchMedia('(prefers-reduced-motion: reduce)').matches) state.playing = false;
+
+  $('v-' + state.variant).checked = true;
+  $('s-' + state.size).checked = true;
+  $('fps').value = state.fps;
+  $('diffuser').checked = state.diffuser;
+
+  buildVariant();
+  applySettings();
+  drawPanel();
+  setPlaying(state.playing);
+}
+
+// Keep the settings when a new version of the page reloads it.
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => state);
+if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
+</script>
+</body>
+</html>

@@ -7,10 +7,10 @@
 
 #include "display/Screen.h"
 
-// The easter eggs' art (docs/easter-eggs.md, which holds it as it was approved): short animations
-// that now and then play over the published screen (docs/design.md, "The easter eggs"). A frame is
-// the grid itself, ART_SIZE rows of ART_SIZE palette keys, so that it reads as the doc has it and
-// compares with it by eye.
+// The easter eggs' art (docs/easter-eggs.md and docs/easter-eggs-winter-stories.md, which hold it as
+// it was approved): short animations that now and then play over the published screen
+// (docs/design.md, "The easter eggs"). A frame is the grid itself, ART_SIZE rows of ART_SIZE palette
+// keys, so that it reads as its doc has it and compares with it by eye.
 
 // The art's width and height, in pixels.
 constexpr int ART_SIZE = 8;
@@ -46,9 +46,19 @@ struct EggSet {
 // How long a frame of each shows: 5 frames a second.
 constexpr int BOOTY_SHAKE_FRAME_MS = 200;
 constexpr int SANTA_HEAD_FRAME_MS = 200;
+constexpr int SNOWMAN_FRAME_MS = 200;
+constexpr int CAT_FRAME_MS = 200;
+constexpr int MOUSE_FRAME_MS = 200;
+constexpr int FISH_FRAME_MS = 200;
+constexpr int GHOST_FRAME_MS = 200;
 
 extern const Animation BOOTY_SHAKE;
 extern const Animation SANTA_HEAD;
+extern const Animation SNOWMAN;
+extern const Animation CAT;
+extern const Animation MOUSE;
+extern const Animation FISH;
+extern const Animation GHOST;
 
 // Every set, in the order the console lists them.
 extern const std::span<const EggSet> EGG_SETS;

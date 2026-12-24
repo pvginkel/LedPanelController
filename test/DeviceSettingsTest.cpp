@@ -395,6 +395,13 @@ TEST(DeviceSettingsTest, ValidEasterEggsAreTaken) {
     EXPECT_TRUE(parsed.rejected.empty());
 }
 
+TEST(DeviceSettingsTest, EverySetIsKnown) {
+    const auto parsed = parse(with_eggs(V::object({{"sets", strings({"winter", "stories", "christmas"})}})));
+
+    EXPECT_EQ(parsed.settings.easter_eggs.sets, (std::vector<std::string>{"winter", "stories", "christmas"}));
+    EXPECT_TRUE(parsed.rejected.empty());
+}
+
 TEST(DeviceSettingsTest, AnEmptyEasterEggsTakesTheDefaults) {
     const auto parsed = parse(with_eggs(V::object({})));
 

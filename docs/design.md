@@ -134,7 +134,7 @@ Four panels in a square, the chain along the top and back along the bottom upsid
 | `enabled` | bool | `false` |
 | `durationSeconds` | number 1–3600: how long one play lasts | `30` |
 | `intervalStartMinutes`, `intervalEndMinutes` | number 1–1440, fractions too, the end not below the start | `20`, `30` |
-| `sets` | array of set names; the only set is `christmas` | `[]` |
+| `sets` | array of set names: `christmas`, `winter`, `stories` | `[]` |
 
 Unlike the layout, the easter eggs are taken field by field: a refused field takes its default and
 the others stay. An `easterEggs` that is not an object takes the defaults. The interval's two ends
@@ -148,7 +148,7 @@ set; skipping it`, and the rest are kept; a `sets` that is not an array is `[]`.
 ```json
 {
   "easterEggs": {
-    "enabled": true, "sets": ["christmas"],
+    "enabled": true, "sets": ["christmas", "winter", "stories"],
     "durationSeconds": 30, "intervalStartMinutes": 20, "intervalEndMinutes": 30
   }
 }
@@ -213,19 +213,28 @@ Short animations that now and then play over the published screen, by set:
 |---|---|---|
 | `christmas` | `booty-shake`: a stick-figure Santa swinging his hips | 8 |
 | `christmas` | `santa-head`: a Santa head swaying and bobbing | 4 |
+| `winter` | `snowman`: snow piles up into a snowman, who melts in the sun | 30 |
+| `stories` | `cat`: a cat walks in, sits down for a while and walks out | 30 |
+| `stories` | `mouse`: a small mouse eats a piece of cheese and dashes off | 30 |
+| `stories` | `fish`: a clownfish swims in, blows a bubble and swims out | 30 |
+| `stories` | `ghost`: a ghost fades in, looks around, says boo and fades out | 31 |
 
-**The art** is `docs/easter-eggs.md`, as the operator approved it in a simulator: each frame an
-8x8 grid of palette keys, `.` an LED fully off. `main/eggs/Animations.cpp` holds the grids
-themselves as strings, and the palette by key; a host test reads the doc and holds every frame to
-its grid, key for key. Each frame shows for 200 ms, `BOOTY_SHAKE_FRAME_MS` and
-`SANTA_HEAD_FRAME_MS`; the frames play in order and wrap from the last to the first.
+**The art** is `docs/easter-eggs.md` for the `christmas` set and `docs/easter-eggs-winter-stories.md`
+for the other two, made in the simulator, `assets/LED panel 8x8.html`: each frame an 8x8 grid of
+palette keys, `.` an LED fully off. `main/eggs/Animations.cpp` holds the grids themselves as
+strings, and the palette by key; a host test reads the docs and holds every frame to its grid, key
+for key. Each frame shows for 200 ms, a constant per animation such as
+`SNOWMAN_FRAME_MS`; the frames play in order and wrap from the last to the first. The empty and the
+repeated frames are the stories' pauses. A story is 6 s long, 6.2 s for the ghost's.
 
 **On the screen**, each axis is placed on its own: on a screen at least 8 along it, the art is
 centred, `(size − 8) / 2` rounded down from the start; on a smaller one it starts at 0 and is
 cropped. The pixels around it are off. A pixel of the art is its palette colour at brightness 255,
 and the frame renders like any screen: the room's factor, the gamma, the current cap and the chain.
-No colour is corrected for the LEDs; the palette is the doc's. At the default curve's darkest, 0.15,
-the darker channels round away: boot brown is 2, 1, 0 and skin 4, 3, 2.
+No colour is corrected for the LEDs; the palette is the docs'. At the default curve's darkest, 0.15,
+the darker channels round away: boot brown is 2, 1, 0, skin 4, 3, 2, and the ghost's faintest white
+0, 0, 1. At the default budget, the current cap acts on the ghost's boo above a factor of 0.71 and on
+the snowman at his whitest above 0.76, both over the default curve's top, 0.6.
 
 **The schedule.** With `enabled` and an animation in the enabled sets, the first play is planned a
 uniformly random time between `intervalStartMinutes` and `intervalEndMinutes` after the
@@ -281,7 +290,7 @@ USB-Serial-JTAG, the board's USB-C, prompt `panel> `. The bench drives it.
   read off it.
   `white` is full white at brightness 255, through the factor and the cap, to exercise the cap.
   Each prints `status` after.
-- `egg [<animation>|off]`: `egg booty-shake` or `egg santa-head` plays the animation now, looping
+- `egg [<animation>|off]`: `egg booty-shake`, `egg snowman` and so on play the animation now, looping
   until `egg off`, whatever the configuration says, in the place of a scheduled play; a pattern
   still holds over it. `egg off` ends whatever egg plays, the console's or the schedule's, and the
   schedule plans its next play from then. `egg` alone prints the animations by set, the

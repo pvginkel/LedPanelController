@@ -84,7 +84,8 @@ target_link_libraries(led_panel_controller_tests PRIVATE GTest::gtest_main)
 target_compile_options(led_panel_controller_tests PRIVATE -Wall -Wextra -Werror)
 # The easter eggs' art as it was approved, which their test holds the firmware's frames to.
 target_compile_definitions(led_panel_controller_tests PRIVATE
-    EASTER_EGGS_DOC="${CMAKE_CURRENT_SOURCE_DIR}/../docs/easter-eggs.md")
+    EASTER_EGGS_DOC="${CMAKE_CURRENT_SOURCE_DIR}/../docs/easter-eggs.md"
+    WINTER_STORIES_DOC="${CMAKE_CURRENT_SOURCE_DIR}/../docs/easter-eggs-winter-stories.md")
 
 enable_testing()
 

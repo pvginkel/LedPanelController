@@ -25,12 +25,13 @@
 // chain (display/Renderer.h), and sent to the strip when its LEDs changed. The room's factor is the
 // curve's at the LDR's lux, smoothed, or fixedBrightness without the sensor.
 //
-// An easter egg (eggs/) plays now and then on its schedule, or from the console's egg command, and
-// holds over the published screen while it plays: the screens that come meanwhile are kept, and the
-// latest shows when it ends. Its frames run on its own clock, under a pattern as well.
+// An easter egg (eggs/) plays now and then on its schedule, from its button in Home Assistant, or
+// from the console's egg command, and holds over the published screen while it plays: the screens that
+// come meanwhile are kept, and the latest shows when it ends. Its frames run on its own clock, under a
+// pattern as well.
 //
 // Home Assistant sees the device through esp-mqtt-support's discovery: the lux, when the sensor is
-// fitted, on the device's state topic, and a Restart button.
+// fitted, on the device's state topic, a Restart button, and a button for each easter egg.
 class Application : public ApplicationBase {
 public:
     // The console's patterns, which hold over the published screen and an easter egg.
@@ -123,8 +124,7 @@ public:
     // The console's easter egg: the animation from now until stop_egg(), whatever the
     // configuration.
     void play_egg(const Animation& animation);
-    // Ends the egg that plays, the console's or the schedule's, and plans the next. False when none
-    // plays.
+    // Ends the egg that plays, whatever started it, and plans the next. False when none plays.
     bool stop_egg();
 
 protected:
@@ -141,6 +141,10 @@ private:
     void step(int64_t now);
     void update_eggs(int64_t now);
     void update_egg_frame(int64_t now);
+    // A Home Assistant button's easter egg: the animation from now for durationSeconds, whether or
+    // not the eggs are enabled.
+    void press_egg(const Animation& animation);
+    void show_started_egg(int64_t now);
     void log_egg_started(const EggScheduler::Play& play);
     void log_egg_ended(const EggScheduler::Play& play, bool stopped, int64_t now);
     std::string describe_next_egg(int64_t now);

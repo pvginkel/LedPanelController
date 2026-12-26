@@ -21,6 +21,9 @@
 // until stop(), in the place of the play under way or planned. Its end plans the next as any play's
 // does.
 //
+// A Home Assistant button's play is the same, but ends when durationSeconds are up, as the schedule's
+// does.
+//
 // The caller has the clock, every call taking the time in ms, and the random source: esp_random()
 // on the device, a script in the tests.
 class EggScheduler {
@@ -30,7 +33,7 @@ public:
 
     struct Play {
         const Animation* animation;
-        // The set it was chosen from; for the console's, the set that holds it.
+        // The set it was chosen from; for the console's and a button's, the set that holds it.
         const EggSet* set;
         int64_t started_at;
         // When its time is up: none for the console's, which plays until stop().
@@ -70,8 +73,11 @@ public:
     // The console's play of the animation, from now until stop().
     void play(const Animation& animation, int64_t now_ms);
 
-    // Ends the play under way, the console's or the schedule's, and plans the next from now. False
-    // when none plays.
+    // A button's play of the animation, from now until durationSeconds are up.
+    void play_for_duration(const Animation& animation, int64_t now_ms);
+
+    // Ends the play under way, whatever started it, and plans the next from now. False when none
+    // plays.
     bool stop(int64_t now_ms);
 
     const std::optional<Play>& get_play() const { return _play; }
@@ -88,6 +94,9 @@ public:
     std::optional<int64_t> get_next_change_at(int64_t now_ms) const;
 
 private:
+    void start(const Animation& animation, const EggSet* set, int64_t now_ms, std::optional<int64_t> ends_at);
+    // When a play that starts now has had its durationSeconds.
+    int64_t get_end_of_play(int64_t now_ms) const;
     void end(int64_t now_ms);
     void plan(int64_t from_ms);
     const Choice& choose();

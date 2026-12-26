@@ -1,6 +1,7 @@
 #include "Application.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cinttypes>
 #include <cmath>
 
@@ -468,6 +469,17 @@ void Application::play_egg(const Animation& animation) {
     const auto now = esp_get_millis();
 
     _eggs.play(animation, now);
+    show_started_egg(now);
+}
+
+void Application::press_egg(const Animation& animation) {
+    const auto now = esp_get_millis();
+
+    _eggs.play_for_duration(animation, now);
+    show_started_egg(now);
+}
+
+void Application::show_started_egg(int64_t now) {
     log_egg_started(*_eggs.get_play());
 
     update_egg_frame(now);
@@ -527,6 +539,21 @@ Application::Status Application::get_status() {
     };
 }
 
+// An animation's button in Home Assistant, from its name: "Santa head" for "santa-head".
+static std::string egg_button_label(const Animation& animation) {
+    std::string label = animation.name;
+    std::replace(label.begin(), label.end(), '-', ' ');
+    label[0] = (char)std::toupper((unsigned char)label[0]);
+    return label;
+}
+
+// The button's object id, "egg_santa_head".
+static std::string egg_button_object_id(const Animation& animation) {
+    auto object_id = std::string("egg_") + animation.name;
+    std::replace(object_id.begin(), object_id.end(), '-', '_');
+    return object_id;
+}
+
 void Application::publish_discovery() {
     get_mqtt_connection().publish_button_discovery(
         MQTTDiscovery{
@@ -540,6 +567,24 @@ void Application::publish_discovery() {
 
             esp_restart();
         });
+
+    for (const auto& set : EGG_SETS) {
+        for (const auto animation : set.animations) {
+            const auto label = egg_button_label(*animation);
+            const auto object_id = egg_button_object_id(*animation);
+
+            get_mqtt_connection().publish_button_discovery(
+                MQTTDiscovery{
+                    .name = label.c_str(),
+                    .object_id = object_id.c_str(),
+                },
+                [this, animation]() {
+                    ESP_LOGI(TAG, "Easter egg: %s, from its button in Home Assistant", animation->name);
+
+                    press_egg(*animation);
+                });
+        }
+    }
 
     // Without the sensor there is none: esp-mqtt-support prunes the discovery an earlier boot left.
     if (_settings.lux_sensor) {

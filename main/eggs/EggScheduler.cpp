@@ -29,7 +29,7 @@ void EggScheduler::configure(const EggSettings& settings, int64_t now_ms) {
         }
     }
 
-    // The console's play plans the next at its end.
+    // The console's play or a button's plans the next at its end.
     if (!_play.has_value()) {
         plan(now_ms);
     }
@@ -49,19 +49,17 @@ EggScheduler::Change EggScheduler::update(int64_t now_ms) {
     }
 
     const auto& choice = choose();
-    const auto duration_ms = std::llround(_settings.duration_seconds * 1000);
-
-    _play = Play{choice.animation, choice.set, now_ms, now_ms + duration_ms};
-    _last = choice.animation;
-    _next_at.reset();
+    start(*choice.animation, choice.set, now_ms, get_end_of_play(now_ms));
 
     return Change::STARTED;
 }
 
 void EggScheduler::play(const Animation& animation, int64_t now_ms) {
-    _play = Play{&animation, find_set_of(animation), now_ms, std::nullopt};
-    _last = &animation;
-    _next_at.reset();
+    start(animation, find_set_of(animation), now_ms, std::nullopt);
+}
+
+void EggScheduler::play_for_duration(const Animation& animation, int64_t now_ms) {
+    start(animation, find_set_of(animation), now_ms, get_end_of_play(now_ms));
 }
 
 bool EggScheduler::stop(int64_t now_ms) {
@@ -83,6 +81,17 @@ std::optional<int64_t> EggScheduler::get_next_change_at(int64_t now_ms) const {
     const auto next_frame = _play->started_at + next_frame_at(*_play->animation, now_ms - _play->started_at);
 
     return _play->ends_at.has_value() ? std::min(next_frame, *_play->ends_at) : next_frame;
+}
+
+void EggScheduler::start(const Animation& animation, const EggSet* set, int64_t now_ms,
+                         std::optional<int64_t> ends_at) {
+    _play = Play{&animation, set, now_ms, ends_at};
+    _last = &animation;
+    _next_at.reset();
+}
+
+int64_t EggScheduler::get_end_of_play(int64_t now_ms) const {
+    return now_ms + std::llround(_settings.duration_seconds * 1000);
 }
 
 void EggScheduler::end(int64_t now_ms) {
@@ -111,8 +120,8 @@ const EggScheduler::Choice& EggScheduler::choose() {
         return _choices[0];
     }
 
-    // Every choice but the last play's: when that one is not among them, a console's play of
-    // another set's, all of them.
+    // Every choice but the last play's: when that one is not among them, a console's or a button's
+    // play of another set's, all of them.
     std::vector<const Choice*> candidates;
     for (const auto& choice : _choices) {
         if (choice.animation != _last) {

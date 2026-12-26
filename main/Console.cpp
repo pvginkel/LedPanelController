@@ -244,8 +244,8 @@ static std::string list_animations() {
 }
 
 // egg [<animation>|off]: plays an easter egg's animation now, until egg off, whatever the
-// configuration, or ends the egg that plays, the console's or the schedule's. Without an argument,
-// it prints the animations by set, the configuration, and the egg that plays or when the next does.
+// configuration, or ends the egg that plays, whatever started it. Without an argument, it prints the
+// animations by set, the configuration, and the egg that plays or when the next does.
 static int egg_command(void* context, int argc, char** argv) {
     const auto application = (Application*)context;
 
@@ -328,7 +328,7 @@ esp_err_t Console::begin() {
     ESP_ERROR_RETURN(add_command("egg", "[<animation>|off]",
                                  "Play an easter egg's animation now, over the published screen and the scheduled "
                                  "egg, until egg off, whatever the configuration; a pattern holds over it. off: end "
-                                 "the egg that plays, the console's or the schedule's, and plan the next. Without an "
+                                 "the egg that plays, whatever started it, and plan the next. Without an "
                                  "argument: the animations by set, the configuration, and the egg that plays or when "
                                  "the next does",
                                  egg_command, _application));

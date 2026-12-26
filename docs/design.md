@@ -243,6 +243,12 @@ animation chosen at random from the enabled sets', never the one of the play bef
 another, loops it, and ends when `durationSeconds` are up, mid-loop or not. The random source is
 `esp_random()`.
 
+**The buttons.** Each animation has a button in Home Assistant (below). A press plays its animation
+from now for `durationSeconds`, whether or not the eggs are enabled and its set is in `sets`. It
+takes the place of the egg that plays, the console's too, or of the planned one, and gets its full
+duration, also when the same button is pressed again. At its end the schedule plans its next play,
+as after any play.
+
 **What shows.** The console's pattern, over an easter egg, over the published screen. While an egg
 plays, the screens that come on the topic are kept and counted as ever, and the latest shows when
 it ends. Under a pattern, the egg's time runs on, and whatever frame is due shows when the pattern
@@ -258,6 +264,8 @@ Application: Easter egg: santa-head, of the christmas set, for 30 s
 Application: Easter egg: santa-head ended; the next plays in 21.3 min
 Application: Easter egg: booty-shake, of the christmas set, from the console, until egg off
 Application: Easter egg: booty-shake ended, by egg off from the console; the next plays in 27.0 min
+Application: Easter egg: snowman, from its button in Home Assistant
+Application: Easter egg: snowman, of the winter set, for 30 s
 ```
 
 The first goes out at boot, after the configuration's line, at WARN when the eggs are enabled with
@@ -274,6 +282,9 @@ the last will:
   reading. It goes out at do_ready, and on a change of 5 % of the last published lux and at least
   1 lx, no sooner than 5 s after the last.
 - **Restart**, a button.
+- **Booty shake**, **Santa head**, **Snowman**, **Cat**, **Mouse**, **Fish** and **Ghost**, a button
+  for each animation the firmware has, which plays it ("The easter eggs"). The label and the object
+  id, `egg_santa_head`, come from the animation's name, so a new animation brings its button.
 
 Nothing else. Without the sensor, esp-mqtt-support prunes the Illuminance an earlier boot published.
 
@@ -292,10 +303,11 @@ USB-Serial-JTAG, the board's USB-C, prompt `panel> `. The bench drives it.
   Each prints `status` after.
 - `egg [<animation>|off]`: `egg booty-shake`, `egg snowman` and so on play the animation now, looping
   until `egg off`, whatever the configuration says, in the place of a scheduled play; a pattern
-  still holds over it. `egg off` ends whatever egg plays, the console's or the schedule's, and the
-  schedule plans its next play from then. `egg` alone prints the animations by set, the
-  configuration, and what plays or when the next play is. A play or an `off` prints the egg's line
-  after. The bench looks at the colours this way, without waiting for the schedule.
+  still holds over it. A button pressed in Home Assistant takes its place. `egg off` ends whatever
+  egg plays, the console's, a button's or the schedule's, and the schedule plans its next play from
+  then. `egg` alone prints the animations by set, the configuration, and what plays or when the next
+  play is. A play or an `off` prints the egg's line after. The bench looks at the colours this way,
+  without waiting for the schedule.
 - `version`, `heap`, `help`.
 
 ## The code

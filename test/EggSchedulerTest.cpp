@@ -1,6 +1,6 @@
 // The easter eggs' schedule: the plan within the interval, the play's duration, no repeat, the
-// console's play, and nothing planned when there is nothing to play (docs/design.md, "The easter
-// eggs").
+// console's play, a button's play, and nothing planned when there is nothing to play (docs/design.md,
+// "The easter eggs").
 
 #include <gtest/gtest.h>
 
@@ -305,6 +305,89 @@ TEST_F(EggSchedulerTest, TheConfigurationLeavesTheConsolesPlayAlone) {
 
     EXPECT_EQ(scheduler.get_play()->animation, &SANTA_HEAD);
     EXPECT_FALSE(scheduler.get_next_at().has_value());
+}
+
+TEST_F(EggSchedulerTest, AButtonsPlayEndsAfterTheDurationAndPlansTheNext) {
+    auto settings = christmas();
+    settings.duration_seconds = 45;
+    scheduler.configure(settings, 0);
+
+    // Of a set that is not enabled, and before the planned play is due.
+    scheduler.play_for_duration(SNOWMAN, MINUTE);
+
+    const auto play = *scheduler.get_play();
+    EXPECT_EQ(play.animation, &SNOWMAN);
+    EXPECT_EQ(play.set, find_egg_set("winter"));
+    EXPECT_FALSE(play.is_from_console());
+    EXPECT_EQ(play.ends_at, MINUTE + 45 * 1000);
+    EXPECT_FALSE(scheduler.get_next_at().has_value());
+
+    EXPECT_EQ(scheduler.update(*play.ends_at - 1), EggScheduler::Change::NONE);
+    EXPECT_TRUE(scheduler.get_play().has_value());
+
+    random = {LOWEST};
+    EXPECT_EQ(scheduler.update(*play.ends_at), EggScheduler::Change::ENDED);
+    EXPECT_FALSE(scheduler.get_play().has_value());
+    EXPECT_EQ(scheduler.get_next_at(), *play.ends_at + 20 * MINUTE);
+}
+
+TEST_F(EggSchedulerTest, ASecondPressReplacesTheFirstForItsWholeDuration) {
+    scheduler.configure(christmas(), 0);
+
+    scheduler.play_for_duration(CAT, 1000);
+    scheduler.play_for_duration(GHOST, 21 * 1000);
+
+    EXPECT_EQ(scheduler.get_play()->animation, &GHOST);
+    EXPECT_EQ(scheduler.get_frame(21 * 1000), 0);
+
+    // The first's time is up: the second plays on.
+    EXPECT_EQ(scheduler.update(31 * 1000), EggScheduler::Change::NONE);
+    EXPECT_EQ(scheduler.update(51 * 1000 - 1), EggScheduler::Change::NONE);
+    EXPECT_EQ(scheduler.get_play()->animation, &GHOST);
+    EXPECT_EQ(scheduler.update(51 * 1000), EggScheduler::Change::ENDED);
+
+    // The same button pressed again starts its animation over.
+    scheduler.play_for_duration(FISH, 60 * 1000);
+    scheduler.play_for_duration(FISH, 70 * 1000);
+
+    EXPECT_EQ(scheduler.get_frame(70 * 1000), 0);
+    EXPECT_EQ(scheduler.get_play()->ends_at, 100 * 1000);
+}
+
+TEST_F(EggSchedulerTest, AButtonsPlayWorksWithTheEggsDisabled) {
+    auto settings = christmas();
+    settings.enabled = false;
+    settings.sets = {};
+    scheduler.configure(settings, 0);
+
+    scheduler.play_for_duration(MOUSE, 5000);
+
+    EXPECT_EQ(scheduler.get_play()->animation, &MOUSE);
+    EXPECT_EQ(scheduler.update(35 * 1000 - 1), EggScheduler::Change::NONE);
+    EXPECT_EQ(scheduler.update(35 * 1000), EggScheduler::Change::ENDED);
+
+    // Nothing comes after it.
+    EXPECT_FALSE(scheduler.get_next_at().has_value());
+    EXPECT_EQ(scheduler.update(24 * 60 * MINUTE), EggScheduler::Change::NONE);
+    EXPECT_EQ(draws, 0);
+}
+
+TEST_F(EggSchedulerTest, AButtonsPlayAndTheConsolesReplaceEachOther) {
+    scheduler.configure(christmas(), 0);
+
+    scheduler.play(BOOTY_SHAKE, 0);
+    scheduler.play_for_duration(CAT, 1000);
+
+    EXPECT_FALSE(scheduler.get_play()->is_from_console());
+    EXPECT_EQ(scheduler.get_play()->ends_at, 31 * 1000);
+
+    // The console's has no end, also after a button's.
+    scheduler.play(BOOTY_SHAKE, 2000);
+
+    EXPECT_TRUE(scheduler.get_play()->is_from_console());
+    EXPECT_FALSE(scheduler.get_play()->ends_at.has_value());
+    EXPECT_EQ(scheduler.update(24 * 60 * MINUTE), EggScheduler::Change::NONE);
+    EXPECT_EQ(scheduler.get_play()->animation, &BOOTY_SHAKE);
 }
 
 }  // namespace
